@@ -1,0 +1,142 @@
+@page "/sales/{SaleId:int}"
+@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@inject SaleService SaleService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>StockFlow | Sale @_sale?.Id</PageTitle>
+
+<div class="sale-page">
+    <div class="page-intro">
+        <div>
+            <span class="eyebrow">Sales history</span>
+            <h1>@(_sale is null ? "Sale" : $"Sale {_sale.Id}")</h1>
+        </div>
+        <div class="page-actions">
+            <a class="secondary-button" href="/sales">Back to history</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sale-alert" role="alert">@_errorMessage</div>
+    }
+    else if (_isLoading)
+    {
+        <p class="sale-note">Loading sale...</p>
+    }
+    else if (_sale is null)
+    {
+        <section class="panel">
+            <h3>This sale could not be found</h3>
+            <p class="sale-note">It may have been removed from completed sales, or the sale ID is incorrect.</p>
+        </section>
+    }
+    else
+    {
+        <section class="panel">
+            <p class="sale-note">This sale is a historical record. The prices below are the ones charged when it was completed.</p>
+            <dl class="sale-summary">
+                <div>
+                    <dt>Sale ID</dt>
+                    <dd>@_sale.Id</dd>
+                </div>
+                <div>
+                    <dt>Reference</dt>
+                    <dd>@_sale.SaleNumber</dd>
+                </div>
+                <div>
+                    <dt>Customer</dt>
+                    <dd>
+                        @_sale.CustomerName
+                        @if (!string.IsNullOrWhiteSpace(_sale.CustomerPhone))
+                        {
+                            <span class="sale-meta">@_sale.CustomerPhone</span>
+                        }
+                    </dd>
+                </div>
+                <div>
+                    <dt>Employee</dt>
+                    <dd>@_sale.EmployeeName</dd>
+                </div>
+                <div>
+                    <dt>Date</dt>
+                    <dd>@FormatWhen(_sale.SoldAt)</dd>
+                </div>
+                <div>
+                    <dt>Sale total</dt>
+                    <dd>@_sale.TotalAmount.ToString("N2")</dd>
+                </div>
+            </dl>
+
+            <div class="sale-table-wrap">
+                <table class="sale-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Product</th>
+                            <th scope="col">SKU</th>
+                            <th scope="col" class="num">Unit price</th>
+                            <th scope="col" class="num">Quantity</th>
+                            <th scope="col" class="num">Line total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in _sale.Lines)
+                        {
+                            <tr>
+                                <td>@line.ProductName</td>
+                                <td>@line.Sku</td>
+                                <td class="num">@line.UnitPrice.ToString("N2")</td>
+                                <td class="num">@line.Quantity</td>
+                                <td class="num">@line.LineTotal.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th scope="row" colspan="4">Overall total</th>
+                            <td class="num">@_sale.TotalAmount.ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private StockFlow.Components.Services.SaleDetail? _sale;
+    private string? _errorMessage;
+    private bool _isLoading = true;
+    private int _loadedSaleId;
+
+    [Parameter]
+    public int SaleId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedSaleId == SaleId && _sale is not null)
+            return;
+
+        _isLoading = true;
+        _errorMessage = null;
+        _sale = null;
+
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _sale = await SaleService.GetAsync(state.User, SaleId);
+            _loadedSaleId = SaleId;
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load this sale. Try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static string FormatWhen(DateTime utc) =>
+        utc.ToLocalTime().ToString("dd MMM yyyy, HH:mm");
+}

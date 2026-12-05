@@ -2,7 +2,9 @@
 @page "/admin/overview"
 @layout StockFlow.Components.Admin.AdminLayout
 @attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
-@inject ReportService ReportService
+@using Microsoft.AspNetCore.Authorization
+@using StockFlow.Components.Services
+@inject DashboardService DashboardService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>StockFlow | Admin Dashboard</PageTitle>
@@ -14,7 +16,6 @@
             <h2>Welcome to your workspace</h2>
             <p>Product, customer, stock, and sales figures come from the current records.</p>
         </div>
-
         <div class="dashboard-date">
             <span class="date-indicator"></span>
             <span>@DateTime.Now.ToString("dd MMM yyyy")</span>
@@ -29,7 +30,7 @@
     {
         <p class="dashboard-loading">Loading workspace figures...</p>
     }
-    else if (_report is not null)
+    else if (_data is not null)
     {
         <section class="dashboard-metrics" aria-label="Business overview">
             <article class="metric-card">
@@ -37,23 +38,23 @@
                     <span class="metric-label">Total Products</span>
                     <span class="metric-icon products-icon">▤</span>
                 </div>
-                <strong class="metric-value">@_report.ProductCount</strong>
-                <span class="metric-note">@_report.ActiveProductCount active</span>
+                <strong class="metric-value">@_data.ProductCount</strong>
+                <span class="metric-note">@_data.ActiveProductCount active</span>
             </article>
             <article class="metric-card">
                 <div class="metric-card-top">
                     <span class="metric-label">Total Customers</span>
                     <span class="metric-icon customers-icon">♙</span>
                 </div>
-                <strong class="metric-value">@_report.CustomerCount</strong>
-                <span class="metric-note">@_report.ActiveCustomerCount active</span>
+                <strong class="metric-value">@_data.CustomerCount</strong>
+                <span class="metric-note">@_data.ActiveCustomerCount active</span>
             </article>
             <article class="metric-card">
                 <div class="metric-card-top">
                     <span class="metric-label">Low Stock Products</span>
                     <span class="metric-icon stock-icon">⚑</span>
                 </div>
-                <strong class="metric-value">@_report.LowStockCount</strong>
+                <strong class="metric-value">@_data.LowStockCount</strong>
                 <span class="metric-note">At or below the minimum level</span>
             </article>
             <article class="metric-card">
@@ -61,8 +62,8 @@
                     <span class="metric-label">Total Sales</span>
                     <span class="metric-icon sales-icon">▣</span>
                 </div>
-                <strong class="metric-value">@_report.CompletedSaleCount</strong>
-                <span class="metric-note">@_report.CompletedSalesTotal.ToString("N2") completed</span>
+                <strong class="metric-value">@_data.SaleCount</strong>
+                <span class="metric-note">@_data.SalesTotal.ToString("N2") completed</span>
             </article>
         </section>
 
@@ -71,11 +72,11 @@
                 <div class="panel-heading">
                     <div>
                         <h3>Inventory Overview</h3>
-                        <p>@_report.UnitsOnHand units on hand · @_report.InventoryValue.ToString("N2") at selling price</p>
+                        <p>@_data.UnitsOnHand units on hand · @_data.InventoryValue.ToString("N2") at selling price</p>
                     </div>
                     <a class="panel-link" href="/admin/inventory">Open inventory</a>
                 </div>
-                @if (_report.LowestStock.Count == 0)
+                @if (_data.Inventory.Count == 0)
                 {
                     <div class="empty-state">
                         <div class="empty-state-icon">▤</div>
@@ -87,7 +88,7 @@
                 else
                 {
                     <ul class="dashboard-list">
-                        @foreach (var product in _report.LowestStock)
+                        @foreach (var product in _data.Inventory)
                         {
                             <li>
                                 <span>
@@ -106,9 +107,9 @@
                         <h3>Low Stock Alerts</h3>
                         <p>Products that need restocking.</p>
                     </div>
-                    <span class="alert-count">@_report.LowStockCount</span>
+                    <span class="alert-count">@_data.LowStockCount</span>
                 </div>
-                @if (_report.LowStock.Count == 0)
+                @if (_data.LowStock.Count == 0)
                 {
                     <div class="empty-state compact-empty-state">
                         <div class="empty-state-icon">⚑</div>
@@ -119,7 +120,7 @@
                 else
                 {
                     <ul class="dashboard-list">
-                        @foreach (var product in _report.LowStock.Take(8))
+                        @foreach (var product in _data.LowStock)
                         {
                             <li>
                                 <span>
@@ -140,9 +141,9 @@
                     <h3>Recent Sales</h3>
                     <p>Latest completed transactions.</p>
                 </div>
-                <a class="panel-link" href="/admin/reports">Open report</a>
+                <span class="panel-icon">▣</span>
             </div>
-            @if (_report.RecentSales.Count == 0)
+            @if (_data.RecentSales.Count == 0)
             {
                 <div class="empty-table-state">
                     <div class="empty-state-icon">▧</div>
@@ -165,7 +166,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var sale in _report.RecentSales)
+                            @foreach (var sale in _data.RecentSales)
                             {
                                 <tr>
                                     <td>
@@ -188,7 +189,7 @@
 </div>
 
 @code {
-    private BusinessReport? _report;
+    private AdminDashboardData? _data;
     private string? _errorMessage;
     private bool _isLoading = true;
 
@@ -197,8 +198,9 @@
         try
         {
             var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-            _report = await ReportService.GetAsync(state.User);
-            if (_report is null)
+            _data = await DashboardService.GetAdminAsync(state.User);
+
+            if (_data is null)
                 _errorMessage = "The workspace figures could not be loaded.";
         }
         catch (Exception)

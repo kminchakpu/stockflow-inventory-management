@@ -35,23 +35,27 @@
         <div class="sidebar-section">
             <span class="sidebar-label">BUSINESS MANAGEMENT</span>
             <nav class="admin-navigation" aria-label="Business management">
-                <NavLink href="/admin/employees" class="admin-nav-link" ActiveClass="active">
-                    <span class="nav-icon">♙</span>
-                    <span>Employees</span>
-                </NavLink>
-                <NavLink href="/admin/customers" class="admin-nav-link" ActiveClass="active">
-                    <span class="nav-icon">♧</span>
-                    <span>Customers</span>
-                </NavLink>
                 <span class="admin-nav-link disabled" aria-disabled="true">
+                    <NavLink href="/admin/employees" class="admin-nav-link" ActiveClass="active">
+                        <span class="nav-icon">♙</span>
+                        <span>Employees</span>
+                    </NavLink>
+                </span>
+                <span class="admin-nav-link disabled" aria-disabled="true">
+                    <NavLink href="/admin/customers" class="admin-nav-link" ActiveClass="active">
+                        <span class="nav-icon">♧</span>
+                        <span>Customers</span>
+                    </NavLink>
+                </span>
+                <NavLink href="/sales" class="admin-nav-link" ActiveClass="active">
                     <span class="nav-icon">▣</span>
                     <span>Sales</span>
-                    <span class="coming-soon">Soon</span>
-                </span>
-                <NavLink href="/admin/reports" class="admin-nav-link" ActiveClass="active">
+                </NavLink>
+                <span class="admin-nav-link disabled" aria-disabled="true">
                     <span class="nav-icon">▥</span>
                     <span>Reports</span>
-                </NavLink>
+                    <span class="coming-soon">Soon</span>
+                </span>
             </nav>
         </div>
         <div class="sidebar-bottom">
