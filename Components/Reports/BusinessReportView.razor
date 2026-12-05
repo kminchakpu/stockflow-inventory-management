@@ -1,0 +1,186 @@
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="report-alert" role="alert">@ErrorMessage</div>
+}
+else if (IsLoading)
+{
+    <p class="page-loading">Loading the report...</p>
+}
+else if (Report is not null)
+{
+    <div class="report-page">
+        <div class="page-intro">
+            <div>
+                <span class="eyebrow">Reports</span>
+                <h1>Business report</h1>
+                <p>Figures are taken from the current products, customers, stock, and completed sales. Each export contains the full list, including rows that are not shown below. Excel is one workbook, and the combined PDF is one document. The combined CSV download is a zip of the separate files.</p>
+            </div>
+            <div class="page-actions report-export-actions">
+                <a class="secondary-button report-export-all" href="/reports/export/all?format=csv" data-enhance-nav="false">All CSV</a>
+                <a class="secondary-button report-export-all" href="/reports/export/all?format=xlsx" data-enhance-nav="false">All Excel</a>
+                <a class="secondary-button report-export-all" href="/reports/export/all?format=pdf" data-enhance-nav="false">All PDF</a>
+            </div>
+        </div>
+
+        <div class="stats-grid">
+            <article class="stat-card accent-blue">
+                <span class="stat-label">Products</span>
+                <strong>@Report.ActiveProductCount</strong>
+                <small>@Report.ProductCount total · @Report.CategoryCount categories</small>
+            </article>
+            <article class="stat-card accent-green">
+                <span class="stat-label">Customers</span>
+                <strong>@Report.ActiveCustomerCount</strong>
+                <small>@Report.CustomerCount total</small>
+            </article>
+            <article class="stat-card accent-orange">
+                <span class="stat-label">Low stock</span>
+                <strong>@Report.LowStockCount</strong>
+                <small>At or below the minimum level</small>
+            </article>
+            <article class="stat-card accent-purple">
+                <span class="stat-label">Completed sales</span>
+                <strong>@Report.CompletedSaleCount</strong>
+                <small>@Report.CompletedSalesTotal.ToString("N2") total</small>
+            </article>
+        </div>
+
+        @if (Report.EmployeeCount is int employees)
+        {
+            <p class="report-note">@employees employee accounts are on file. Inventory value at selling price is @Report.InventoryValue.ToString("N2") for @Report.UnitsOnHand units.</p>
+        }
+        else
+        {
+            <p class="report-note">Inventory value at selling price is @Report.InventoryValue.ToString("N2") for @Report.UnitsOnHand units.</p>
+        }
+
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Export</h3>
+            </div>
+            <ul class="report-exports">
+                @foreach (var export in ExportChoices)
+                {
+                    <li>
+                        <span>
+                            <strong>@export.Title</strong>
+                            <small>@export.Detail</small>
+                        </span>
+                        <span class="report-export-links">
+                            <a href="@($"/reports/export/{export.Name}?format=csv")" data-enhance-nav="false">CSV</a>
+                            <a href="@($"/reports/export/{export.Name}?format=xlsx")" data-enhance-nav="false">Excel</a>
+                            <a href="@($"/reports/export/{export.Name}?format=pdf")" data-enhance-nav="false">PDF</a>
+                        </span>
+                    </li>
+                }
+            </ul>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Low stock</h3>
+            </div>
+            @if (Report.LowStock.Count == 0)
+            {
+                <p class="report-note">No active products are at or below their minimum level.</p>
+            }
+            else
+            {
+                <div class="report-table-wrap">
+                    <table class="report-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Product</th>
+                                <th scope="col">SKU</th>
+                                <th scope="col" class="num">On hand</th>
+                                <th scope="col" class="num">Minimum</th>
+                                <th scope="col" class="num">Price</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var product in Report.LowStock)
+                            {
+                                <tr>
+                                    <td>@product.Name</td>
+                                    <td>@product.Sku</td>
+                                    <td class="num low">@product.Quantity</td>
+                                    <td class="num">@product.MinimumStock</td>
+                                    <td class="num">@product.SellingPrice.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Completed sales</h3>
+            </div>
+            @if (Report.RecentSales.Count == 0)
+            {
+                <p class="report-note">No completed sales yet.</p>
+            }
+            else
+            {
+                <div class="report-table-wrap">
+                    <table class="report-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Sale</th>
+                                <th scope="col">Customer</th>
+                                <th scope="col">Employee</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Products</th>
+                                <th scope="col" class="num">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var sale in Report.RecentSales)
+                            {
+                                <tr>
+                                    <td>@sale.SaleNumber</td>
+                                    <td>@sale.CustomerName</td>
+                                    <td>@sale.EmployeeName</td>
+                                    <td>@sale.SoldAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                                    <td>@sale.ProductSummary</td>
+                                    <td class="num">@sale.TotalAmount.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public BusinessReport? Report { get; set; }
+
+    [Parameter]
+    public string? ErrorMessage { get; set; }
+
+    [Parameter]
+    public bool IsLoading { get; set; }
+
+    private IEnumerable<(string Name, string Title, string Detail)> ExportChoices
+    {
+        get
+        {
+            yield return ("summary", "Summary", "Counts, units on hand, inventory value, and the sales total.");
+            yield return ("inventory", "Inventory", "Every product, with category, prices, and stock.");
+            yield return ("low-stock", "Low stock", "Every active product at or below its minimum.");
+            yield return ("sales", "Sales", "Every completed sale.");
+            yield return ("sale-items", "Sale items", "Every product line on a completed sale.");
+
+            if (Report?.EmployeeCount is not null)
+            {
+                yield return ("customers", "Customers", "Every customer record.");
+                yield return ("employees", "Employees", "Employee accounts, without passwords.");
+            }
+        }
+    }
+}

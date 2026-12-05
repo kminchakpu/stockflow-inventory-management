@@ -1,0 +1,34 @@
+@page "/admin/reports"
+@layout StockFlow.Components.Admin.AdminLayout
+@attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
+@inject ReportService ReportService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>StockFlow | Reports</PageTitle>
+
+<BusinessReportView Report="_report" ErrorMessage="_errorMessage" IsLoading="_isLoading" />
+
+@code {
+    private BusinessReport? _report;
+    private string? _errorMessage;
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _report = await ReportService.GetAsync(state.User);
+            if (_report is null)
+                _errorMessage = "The report could not be loaded.";
+        }
+        catch (Exception)
+        {
+            _errorMessage = "The report could not be loaded.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}
