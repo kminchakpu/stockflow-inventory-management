@@ -1,13 +1,18 @@
 @page "/employee-access"
 @attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@using System.ComponentModel.DataAnnotations
+@inject ProductService ProductService
+@inject CustomerService CustomerService
+@inject DashboardService DashboardService
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
-<PageTitle>StockFlow | Employee Access</PageTitle>
+<PageTitle>StockFlow | Employee Dashboard</PageTitle>
 
-<div class="dashboard-page">
+<div class="employee-home">
     <div class="page-intro">
         <div>
-            <span class="eyebrow">Employee access</span>
-            <h1>Sales and Customer Operations</h1>
+            <span class="eyebrow">Employee workspace</span>
+            <h1>Sales and customer operations</h1>
         </div>
         <div class="page-actions">
             <a class="primary-button" href="/sales/new">New sale</a>
@@ -16,26 +21,394 @@
         </div>
     </div>
 
-    <div class="stats-grid">
-        <article class="stat-card accent-blue">
-            <span class="stat-label">Products</span>
-            <strong>View</strong>
-            <small>Search and review stock availability</small>
-        </article>
-        <article class="stat-card accent-green">
-            <span class="stat-label">Customers</span>
-            <strong>Manage</strong>
-            <small>Create and update customer records</small>
-        </article>
-        <article class="stat-card accent-purple">
-            <span class="stat-label">Sales</span>
-            <strong>Process</strong>
-            <small>Complete sales and order handling</small>
-        </article>
-        <article class="stat-card accent-orange">
-            <span class="stat-label">History</span>
-            <strong>View</strong>
-            <small>Review permitted sales records</small>
-        </article>
-    </div>
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="employee-alert" role="alert">@_errorMessage</div>
+    }
+
+    @if (_isLoading)
+    {
+        <p class="page-loading">Loading your workspace...</p>
+    }
+    else
+    {
+        <div class="stats-grid">
+            <article class="stat-card accent-blue">
+                <span class="stat-label">Products</span>
+                <strong>@_products.Count</strong>
+                <small>Active products you can search</small>
+            </article>
+            <article class="stat-card accent-green">
+                <span class="stat-label">Customers</span>
+                <strong>@_customers.Count</strong>
+                <small>Active customer records</small>
+            </article>
+            <article class="stat-card accent-orange">
+                <span class="stat-label">Low stock</span>
+                <strong>@_products.Count(product => product.IsLowStock)</strong>
+                <small>At or below the minimum level</small>
+            </article>
+            <article class="stat-card accent-purple">
+                <span class="stat-label">Completed sales</span>
+                <strong>@_saleCount</strong>
+                <small>@_salesTotal.ToString("N2") in completed totals</small>
+            </article>
+        </div>
+
+        <div class="content-grid employee-grid">
+            <section class="panel">
+                <div class="panel-header">
+                    <h3>Find a product</h3>
+                </div>
+                <div class="form-field">
+                    <label for="employee-product-search">Search by name or SKU</label>
+                    <input id="employee-product-search" type="search" class="form-control" @bind="_productSearch" @bind:event="oninput" />
+                </div>
+                @if (FilteredProducts.Count == 0)
+                {
+                    <p class="employee-note">@(_products.Count == 0 ? "No active products are available yet." : "No products match that search.")</p>
+                }
+                else
+                {
+                    <div class="employee-table-wrap">
+                        <table class="employee-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Product</th>
+                                    <th scope="col">SKU</th>
+                                    <th scope="col" class="num">Price</th>
+                                    <th scope="col" class="num">Stock</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var product in FilteredProducts)
+                                {
+                                    <tr>
+                                        <td>@product.Name</td>
+                                        <td>@product.SKU</td>
+                                        <td class="num">@product.SellingPrice.ToString("N2")</td>
+                                        <td class="num @(product.IsLowStock ? "low" : "")">@product.QuantityInStock</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+
+            <section class="panel">
+                <div class="panel-header">
+                    <h3>Low stock</h3>
+                </div>
+                @if (!_products.Any(product => product.IsLowStock))
+                {
+                    <p class="employee-note">No active products are at or below their minimum level.</p>
+                }
+                else
+                {
+                    <ul class="list-items">
+                        @foreach (var product in _products.Where(product => product.IsLowStock).OrderBy(product => product.QuantityInStock).Take(6))
+                        {
+                            <li>
+                                <span>@product.Name</span>
+                                <strong>@product.QuantityInStock</strong>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Recent sales</h3>
+            </div>
+            @if (_recentSales.Count == 0)
+            {
+                <p class="employee-note">No completed sales yet.</p>
+            }
+            else
+            {
+                <div class="employee-table-wrap">
+                    <table class="employee-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Sale</th>
+                                <th scope="col">Customer</th>
+                                <th scope="col">Employee</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Products</th>
+                                <th scope="col" class="num">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var sale in _recentSales)
+                            {
+                                <tr>
+                                    <td>@sale.Id</td>
+                                    <td>@sale.CustomerName</td>
+                                    <td>@sale.EmployeeName</td>
+                                    <td>@sale.SoldAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                                    <td>@sale.ProductSummary</td>
+                                    <td class="num">@sale.TotalAmount.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Customers</h3>
+                <button type="button" class="secondary-button employee-small" @onclick="StartCreate">Add customer</button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <div class="employee-alert" role="alert">@_formError</div>
+            }
+
+            @if (_showForm)
+            {
+                <EditForm Model="_customerInput" OnValidSubmit="SaveCustomerAsync">
+                    <DataAnnotationsValidator />
+                    <div class="employee-form-grid">
+                        <div class="form-field">
+                            <label for="dash-first">First name</label>
+                            <InputText id="dash-first" class="form-control" @bind-Value="_customerInput.FirstName" />
+                            <ValidationMessage For="@(() => _customerInput.FirstName)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="dash-last">Last name</label>
+                            <InputText id="dash-last" class="form-control" @bind-Value="_customerInput.LastName" />
+                            <ValidationMessage For="@(() => _customerInput.LastName)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="dash-phone">Phone</label>
+                            <InputText id="dash-phone" class="form-control" @bind-Value="_customerInput.PhoneNumber" />
+                            <ValidationMessage For="@(() => _customerInput.PhoneNumber)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="dash-email">Email</label>
+                            <InputText id="dash-email" class="form-control" @bind-Value="_customerInput.Email" />
+                        </div>
+                    </div>
+                    <div class="page-actions">
+                        <button type="button" class="secondary-button" @onclick="CancelForm" disabled="@_isSaving">Cancel</button>
+                        <button type="submit" class="primary-button" disabled="@_isSaving">@(_isSaving ? "Saving..." : _editingCustomerId is null ? "Save customer" : "Save changes")</button>
+                    </div>
+                </EditForm>
+            }
+
+            <div class="form-field">
+                <label for="employee-customer-search">Search customers</label>
+                <input id="employee-customer-search" type="search" class="form-control" @bind="_customerSearch" @bind:event="oninput" placeholder="Name, phone, or email" />
+            </div>
+            @if (FilteredCustomers.Count == 0)
+            {
+                <p class="employee-note">@(_customers.Count == 0 ? "No active customers yet." : "No customers match that search.")</p>
+            }
+            else
+            {
+                <div class="employee-table-wrap">
+                    <table class="employee-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Customer</th>
+                                <th scope="col">Phone</th>
+                                <th scope="col">Email</th>
+                                <th scope="col"><span class="sr-only">Edit</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var customer in FilteredCustomers)
+                            {
+                                <tr>
+                                    <td>@customer.FirstName @customer.LastName</td>
+                                    <td>@customer.PhoneNumber</td>
+                                    <td>@(customer.Email ?? "—")</td>
+                                    <td class="num">
+                                        <button type="button" class="secondary-button employee-small" @onclick="() => EditCustomer(customer)">Edit</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
 </div>
+
+@code {
+    private readonly List<ProductListItem> _products = [];
+    private readonly List<CustomerListItem> _customers = [];
+    private readonly List<DashboardSaleItem> _recentSales = [];
+    private readonly CustomerInput _customerInput = new();
+
+    private string _productSearch = string.Empty;
+    private string _customerSearch = string.Empty;
+    private string? _errorMessage;
+    private string? _formError;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private bool _showForm;
+    private int? _editingCustomerId;
+    private int _saleCount;
+    private decimal _salesTotal;
+
+    private List<ProductListItem> FilteredProducts =>
+        Filter(_products, _productSearch, product => $"{product.Name} {product.SKU}");
+
+    private List<CustomerListItem> FilteredCustomers =>
+        Filter(_customers, _customerSearch, customer => $"{customer.FirstName} {customer.LastName} {customer.PhoneNumber} {customer.Email}");
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var products = await ProductService.ListAsync(state.User);
+            var customers = await CustomerService.ListAsync(state.User);
+            var workspace = await DashboardService.GetEmployeeAsync(state.User);
+            _products.AddRange(products);
+            _customers.AddRange(customers);
+
+            if (workspace is null)
+            {
+                _errorMessage = "The employee workspace could not be loaded.";
+            }
+            else
+            {
+                _saleCount = workspace.SaleCount;
+                _salesTotal = workspace.SalesTotal;
+                _recentSales.AddRange(workspace.RecentSales);
+            }
+        }
+        catch (Exception)
+        {
+            _errorMessage = "The employee workspace could not be loaded.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void StartCreate()
+    {
+        _editingCustomerId = null;
+        _customerInput.FirstName = string.Empty;
+        _customerInput.LastName = string.Empty;
+        _customerInput.PhoneNumber = string.Empty;
+        _customerInput.Email = string.Empty;
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void EditCustomer(CustomerListItem customer)
+    {
+        _editingCustomerId = customer.Id;
+        _customerInput.FirstName = customer.FirstName;
+        _customerInput.LastName = customer.LastName;
+        _customerInput.PhoneNumber = customer.PhoneNumber;
+        _customerInput.Email = customer.Email ?? string.Empty;
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        _showForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveCustomerAsync()
+    {
+        _isSaving = true;
+        _formError = null;
+
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            CustomerActionResult result;
+
+            if (_editingCustomerId is null)
+            {
+                result = await CustomerService.CreateAsync(
+                    state.User,
+                    _customerInput.FirstName,
+                    _customerInput.LastName,
+                    _customerInput.Email,
+                    _customerInput.PhoneNumber,
+                    companyName: null,
+                    address: null,
+                    notes: null);
+            }
+            else
+            {
+                var existing = _customers.FirstOrDefault(customer => customer.Id == _editingCustomerId);
+                result = await CustomerService.UpdateAsync(
+                    state.User,
+                    _editingCustomerId.Value,
+                    _customerInput.FirstName,
+                    _customerInput.LastName,
+                    _customerInput.Email,
+                    _customerInput.PhoneNumber,
+                    existing?.CompanyName,
+                    existing?.Address,
+                    existing?.Notes);
+            }
+
+            if (!result.Succeeded)
+            {
+                _formError = result.Detail;
+                return;
+            }
+
+            _customers.Clear();
+            _customers.AddRange(await CustomerService.ListAsync(state.User));
+            _showForm = false;
+        }
+        catch (Exception)
+        {
+            _formError = "The customer could not be saved.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private static List<T> Filter<T>(IEnumerable<T> source, string search, Func<T, string> text)
+    {
+        var term = search.Trim();
+
+        if (string.IsNullOrWhiteSpace(term))
+            return source.ToList();
+
+        return source
+            .Where(item => text(item).Contains(term, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private sealed class CustomerInput
+    {
+        [Required(ErrorMessage = "First name is required.")]
+        [StringLength(100)]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Last name is required.")]
+        [StringLength(100)]
+        public string LastName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Phone number is required.")]
+        [StringLength(30)]
+        public string PhoneNumber { get; set; } = string.Empty;
+
+        [StringLength(254)]
+        public string? Email { get; set; }
+    }
+}

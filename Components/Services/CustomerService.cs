@@ -172,8 +172,8 @@ public sealed class CustomerService
         string? address,
         string? notes)
     {
-        if (!await IsAdminAsync(actor))
-            return CustomerActionResult.Fail(Forbidden, "Only an administrator can update customers.");
+        if (!await IsEmployeeOrAdminAsync(actor))
+            return CustomerActionResult.Fail(Forbidden, "You are not authorized to update customers.");
 
         var customer = await _db.Customers.FindAsync(customerId);
 

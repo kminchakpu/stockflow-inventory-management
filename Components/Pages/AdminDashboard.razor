@@ -1,12 +1,10 @@
+@page "/admin"
 @page "/admin/overview"
 @layout StockFlow.Components.Admin.AdminLayout
 @attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
-
 @using Microsoft.AspNetCore.Authorization
-@using Microsoft.AspNetCore.Components.Authorization
 @using StockFlow.Components.Services
-
-@inject ProductService ProductService
+@inject DashboardService DashboardService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>StockFlow | Admin Dashboard</PageTitle>
@@ -16,215 +14,202 @@
         <div>
             <span class="dashboard-eyebrow">OVERVIEW</span>
             <h2>Welcome to your workspace</h2>
-            <p>Monitor your inventory operations and manage your business from one place.</p>
+            <p>Product, customer, stock, and sales figures come from the current records.</p>
         </div>
-
         <div class="dashboard-date">
             <span class="date-indicator"></span>
-            <span>Administrative overview</span>
+            <span>@DateTime.Now.ToString("dd MMM yyyy")</span>
         </div>
     </section>
 
-    <section class="dashboard-metrics" aria-label="Business overview">
-        <article class="metric-card">
-            <div class="metric-card-top">
-                <span class="metric-label">Total Products</span>
-                <span class="metric-icon products-icon">▤</span>
-            </div>
-            <strong class="metric-value">—</strong>
-            <span class="metric-note">Available after product setup</span>
-        </article>
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="dashboard-alert" role="alert">@_errorMessage</div>
+    }
+    else if (_isLoading)
+    {
+        <p class="dashboard-loading">Loading workspace figures...</p>
+    }
+    else if (_data is not null)
+    {
+        <section class="dashboard-metrics" aria-label="Business overview">
+            <article class="metric-card">
+                <div class="metric-card-top">
+                    <span class="metric-label">Total Products</span>
+                    <span class="metric-icon products-icon">▤</span>
+                </div>
+                <strong class="metric-value">@_data.ProductCount</strong>
+                <span class="metric-note">@_data.ActiveProductCount active</span>
+            </article>
+            <article class="metric-card">
+                <div class="metric-card-top">
+                    <span class="metric-label">Total Customers</span>
+                    <span class="metric-icon customers-icon">♙</span>
+                </div>
+                <strong class="metric-value">@_data.CustomerCount</strong>
+                <span class="metric-note">@_data.ActiveCustomerCount active</span>
+            </article>
+            <article class="metric-card">
+                <div class="metric-card-top">
+                    <span class="metric-label">Low Stock Products</span>
+                    <span class="metric-icon stock-icon">⚑</span>
+                </div>
+                <strong class="metric-value">@_data.LowStockCount</strong>
+                <span class="metric-note">At or below the minimum level</span>
+            </article>
+            <article class="metric-card">
+                <div class="metric-card-top">
+                    <span class="metric-label">Total Sales</span>
+                    <span class="metric-icon sales-icon">▣</span>
+                </div>
+                <strong class="metric-value">@_data.SaleCount</strong>
+                <span class="metric-note">@_data.SalesTotal.ToString("N2") completed</span>
+            </article>
+        </section>
 
-        <article class="metric-card">
-            <div class="metric-card-top">
-                <span class="metric-label">Total Customers</span>
-                <span class="metric-icon customers-icon">♙</span>
-            </div>
-            <strong class="metric-value">—</strong>
-            <span class="metric-note">Available after customer setup</span>
-        </article>
+        <section class="dashboard-main-grid">
+            <article class="dashboard-panel inventory-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Inventory Overview</h3>
+                        <p>@_data.UnitsOnHand units on hand · @_data.InventoryValue.ToString("N2") at selling price</p>
+                    </div>
+                    <a class="panel-link" href="/admin/inventory">Open inventory</a>
+                </div>
+                @if (_data.Inventory.Count == 0)
+                {
+                    <div class="empty-state">
+                        <div class="empty-state-icon">▤</div>
+                        <h4>No active products yet</h4>
+                        <p>Add a product to start tracking quantities.</p>
+                        <a href="/admin/products">Add a product</a>
+                    </div>
+                }
+                else
+                {
+                    <ul class="dashboard-list">
+                        @foreach (var product in _data.Inventory)
+                        {
+                            <li>
+                                <span>
+                                    <strong>@product.Name</strong>
+                                    <small>@product.Sku</small>
+                                </span>
+                                <span class="@(product.Quantity <= product.MinimumStock ? "stock-low" : "")">@product.Quantity</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </article>
+            <article class="dashboard-panel alerts-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Low Stock Alerts</h3>
+                        <p>Products that need restocking.</p>
+                    </div>
+                    <span class="alert-count">@_data.LowStockCount</span>
+                </div>
+                @if (_data.LowStock.Count == 0)
+                {
+                    <div class="empty-state compact-empty-state">
+                        <div class="empty-state-icon">⚑</div>
+                        <h4>No low-stock products</h4>
+                        <p>Active products are above their minimum stock levels.</p>
+                    </div>
+                }
+                else
+                {
+                    <ul class="dashboard-list">
+                        @foreach (var product in _data.LowStock)
+                        {
+                            <li>
+                                <span>
+                                    <strong>@product.Name</strong>
+                                    <small>Minimum @product.MinimumStock</small>
+                                </span>
+                                <span class="stock-low">@product.Quantity</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </article>
+        </section>
 
-        <article class="metric-card">
-            <div class="metric-card-top">
-                <span class="metric-label">Low Stock Products</span>
-                <span class="metric-icon stock-icon">⚑</span>
-            </div>
-            <strong class="metric-value">
-                @(lowStockProducts?.Count ?? 0)
-            </strong>
-            <span class="metric-note">Products requiring restocking</span>
-        </article>
-
-        <article class="metric-card">
-            <div class="metric-card-top">
-                <span class="metric-label">Total Sales</span>
-                <span class="metric-icon sales-icon">▣</span>
-            </div>
-            <strong class="metric-value">—</strong>
-            <span class="metric-note">Available after sales setup</span>
-        </article>
-    </section>
-
-    <section class="dashboard-main-grid">
-        <article class="dashboard-panel inventory-panel">
+        <section class="dashboard-panel recent-sales-panel">
             <div class="panel-heading">
                 <div>
-                    <h3>Inventory Overview</h3>
-                    <p>Keep track of your stock levels.</p>
+                    <h3>Recent Sales</h3>
+                    <p>Latest completed transactions.</p>
                 </div>
-                <span class="panel-icon">▥</span>
+                <span class="panel-icon">▣</span>
             </div>
-
-            <div class="empty-state">
-                <div class="empty-state-icon">▤</div>
-                <h4>Inventory summary</h4>
-                <p>
-                    Your inventory quantities are available in the
-                    Low Stock Alerts section whenever products need restocking.
-                </p>
-            </div>
-        </article>
-
-        <article class="dashboard-panel alerts-panel">
-            <div class="panel-heading">
-                <div>
-                    <h3>Low Stock Alerts</h3>
-                    <p>Products that need restocking.</p>
-                </div>
-
-                <span class="alert-count">
-                    @(lowStockProducts?.Count ?? 0)
-                </span>
-            </div>
-
-            @if (isLoading)
+            @if (_data.RecentSales.Count == 0)
             {
-                <div class="empty-state compact-empty-state">
-                    <h4>Loading inventory...</h4>
-                    <p>Please wait while we retrieve stock information.</p>
-                </div>
-            }
-            else if (!string.IsNullOrWhiteSpace(loadError))
-            {
-                <div class="empty-state compact-empty-state">
-                    <h4>Unable to load inventory</h4>
-                    <p>@loadError</p>
-                    <button class="btn btn-primary" @onclick="LoadDashboardDataAsync">
-                        Try Again
-                    </button>
-                </div>
-            }
-            else if (lowStockProducts is { Count: 0 })
-            {
-                <div class="empty-state compact-empty-state">
-                    <div class="empty-state-icon">✓</div>
-                    <h4>All stock levels are healthy</h4>
-                    <p>No products currently require restocking.</p>
+                <div class="empty-table-state">
+                    <div class="empty-state-icon">▧</div>
+                    <h4>No completed sales yet</h4>
+                    <p>Completed sales will be listed here with the customer, employee, and total.</p>
                 </div>
             }
             else
             {
-                <div class="low-stock-list">
-                    @foreach (var product in lowStockProducts!)
-                    {
-                        <div class="low-stock-item" @key="product.Id">
-                            <div class="low-stock-product">
-                                <strong>@product.Name</strong>
-                                <span>SKU: @product.SKU</span>
-                            </div>
-
-                            <div class="low-stock-quantities">
-                                <span>
-                                    Stock:
-                                    <strong>@product.QuantityInStock</strong>
-                                </span>
-
-                                <span>
-                                    Minimum:
-                                    <strong>@product.MinimumStockLevel</strong>
-                                </span>
-                            </div>
-                        </div>
-                    }
+                <div class="dashboard-table-wrap">
+                    <table class="dashboard-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Sale</th>
+                                <th scope="col">Customer</th>
+                                <th scope="col">Employee</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Products</th>
+                                <th scope="col" class="num">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var sale in _data.RecentSales)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@sale.Id</strong>
+                                        <small>@sale.SaleNumber</small>
+                                    </td>
+                                    <td>@sale.CustomerName</td>
+                                    <td>@sale.EmployeeName</td>
+                                    <td>@sale.SoldAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                                    <td>@sale.ProductSummary</td>
+                                    <td class="num">@sale.TotalAmount.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
             }
-
-            <div class="panel-footer">
-                <button class="btn btn-primary" @onclick="LoadDashboardDataAsync" disabled="@isLoading">
-                    @(isLoading ? "Refreshing..." : "↻ Refresh")
-                </button>
-            </div>
-        </article>
-    </section>
-
-    <section class="dashboard-panel recent-sales-panel">
-        <div class="panel-heading">
-            <div>
-                <h3>Recent Sales</h3>
-                <p>Review the latest transactions.</p>
-            </div>
-            <span class="panel-icon">▣</span>
-        </div>
-
-        <div class="empty-table-state">
-            <div class="empty-state-icon">▧</div>
-            <h4>Review completed sales</h4>
-            <p>Sale totals, products, and the employee who processed each sale are kept in sales history.</p>
-            <a href="/sales">Open sales history</a>
-        </div>
-    </section>
-
-    <section class="dashboard-footer-note">
-        <span class="footer-note-icon">ⓘ</span>
-        <p>
-            <strong>Workspace setup in progress.</strong>
-            Your administrator dashboard is ready. Business statistics
-            and management features will become available as the
-            StockFlow modules are built.
-        </p>
-    </section>
+        </section>
+    }
 </div>
 
 @code {
-    private IReadOnlyList<ProductListItem>? lowStockProducts;
-
-    private bool isLoading = true;
-    private string? loadError;
+    private AdminDashboardData? _data;
+    private string? _errorMessage;
+    private bool _isLoading = true;
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadDashboardDataAsync();
-    }
-
-    private async Task LoadDashboardDataAsync()
-    {
-        isLoading = true;
-        loadError = null;
-
         try
         {
-            var authenticationState =
-                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _data = await DashboardService.GetAdminAsync(state.User);
 
-            var user = authenticationState.User;
-
-            var products = await ProductService.ListAsync(
-                user,
-                includeInactive: false);
-
-            lowStockProducts = products
-                .Where(product => product.IsLowStock)
-                .OrderBy(product => product.QuantityInStock)
-                .ThenBy(product => product.Name)
-                .ToList();
+            if (_data is null)
+                _errorMessage = "The workspace figures could not be loaded.";
         }
         catch (Exception)
         {
-            loadError = "An unexpected error occurred while retrieving inventory data.";
+            _errorMessage = "The workspace figures could not be loaded.";
         }
         finally
         {
-            isLoading = false;
+            _isLoading = false;
         }
     }
 }
