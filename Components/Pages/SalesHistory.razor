@@ -1,0 +1,141 @@
+@page "/sales"
+@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@inject SaleService SaleService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>StockFlow | Sales History</PageTitle>
+
+<div class="sale-page">
+    <div class="page-intro">
+        <div>
+            <span class="eyebrow">Sales</span>
+            <h1>Sales history</h1>
+        </div>
+        <div class="page-actions">
+            <a class="primary-button" href="/sales/new">New sale</a>
+        </div>
+    </div>
+
+    <p class="sale-note">Completed sales stay on record. Amounts shown here are the prices and totals saved when each sale was completed.</p>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sale-alert" role="alert">@_errorMessage</div>
+    }
+
+    <section class="panel">
+        <div class="panel-header">
+            <h3>Completed sales</h3>
+        </div>
+        <div class="sale-search">
+            <label for="sale-search">Search</label>
+            <input id="sale-search" type="search" class="form-control" placeholder="Sale ID, customer, employee, or phone" @bind="_searchTerm" @bind:event="oninput" @onkeyup="OnSearchKey" />
+            <button type="button" class="secondary-button" @onclick="LoadAsync" disabled="@_isLoading">Search</button>
+            <button type="button" class="secondary-button" @onclick="ClearSearchAsync" disabled="@(_isLoading || string.IsNullOrWhiteSpace(_searchTerm))">Clear</button>
+        </div>
+
+        @if (_isLoading)
+        {
+            <p class="sale-note">Loading sales...</p>
+        }
+        else if (_sales.Count == 0)
+        {
+            <p class="sale-note">@(_hasSearch ? "No sales match that search." : "Completed sales will appear here after the first sale is saved.")</p>
+        }
+        else
+        {
+            <div class="sale-table-wrap">
+                <table class="sale-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Sale ID</th>
+                            <th scope="col">Customer</th>
+                            <th scope="col">Employee</th>
+                            <th scope="col">Date</th>
+                            <th scope="col">Products</th>
+                            <th scope="col" class="num">Total</th>
+                            <th scope="col"><span class="sr-only">Details</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var sale in _sales)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@sale.Id</strong>
+                                    <span class="sale-meta">@sale.SaleNumber</span>
+                                </td>
+                                <td>
+                                    @sale.CustomerName
+                                    @if (!string.IsNullOrWhiteSpace(sale.CustomerPhone))
+                                    {
+                                        <span class="sale-meta">@sale.CustomerPhone</span>
+                                    }
+                                </td>
+                                <td>@sale.EmployeeName</td>
+                                <td>@FormatWhen(sale.SoldAt)</td>
+                                <td>@sale.ProductSummary</td>
+                                <td class="num">@sale.TotalAmount.ToString("N2")</td>
+                                <td class="num">
+                                    <a class="secondary-button sale-small-button" href="@($"/sales/{sale.Id}")">View</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private readonly List<SaleListItem> _sales = [];
+    private string _searchTerm = string.Empty;
+    private string? _errorMessage;
+    private bool _isLoading = true;
+    private bool _hasSearch;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var search = string.IsNullOrWhiteSpace(_searchTerm) ? null : _searchTerm.Trim();
+            var sales = await SaleService.ListAsync(state.User, search);
+            _sales.Clear();
+            _sales.AddRange(sales);
+            _hasSearch = search is not null;
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load sales history. Try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task ClearSearchAsync()
+    {
+        _searchTerm = string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+            await LoadAsync();
+    }
+
+    private static string FormatWhen(DateTime utc) =>
+        utc.ToLocalTime().ToString("dd MMM yyyy, HH:mm");
+}

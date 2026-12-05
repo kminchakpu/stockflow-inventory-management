@@ -132,10 +132,10 @@ public sealed class InventoryService
         string? notes)
     {
         var authorized = await _authorization.AuthorizeAsync(
-            actor, StockFlowAuthorization.EmployeePolicy);
+            actor, StockFlowAuthorization.AdminPolicy);
 
         if (!authorized.Succeeded)
-            return InventoryActionResult.Fail(Forbidden, "You are not authorized to manage inventory.");
+            return InventoryActionResult.Fail(Forbidden, "Only an administrator can change inventory quantities.");
 
         if (productId <= 0)
             return InventoryActionResult.Fail(Validation, "Select a valid product.");
@@ -218,10 +218,10 @@ public sealed class InventoryService
         string? notes)
     {
         var authorized = await _authorization.AuthorizeAsync(
-            actor, StockFlowAuthorization.EmployeePolicy);
+            actor, StockFlowAuthorization.AdminPolicy);
 
         if (!authorized.Succeeded)
-            return InventoryActionResult.Fail(Forbidden, "You are not authorized to manage inventory.");
+            return InventoryActionResult.Fail(Forbidden, "Only an administrator can change inventory quantities.");
 
         if (productId <= 0)
             return InventoryActionResult.Fail(Validation, "Select a valid product.");

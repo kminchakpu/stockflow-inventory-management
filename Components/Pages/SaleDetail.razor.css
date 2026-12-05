@@ -1,0 +1,97 @@
+.sale-page {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.sale-note {
+    margin: 0 0 14px;
+    color: var(--muted);
+}
+
+.sale-alert {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #fff1f2;
+    color: #9f1239;
+    border: 1px solid rgba(217, 61, 81, 0.18);
+}
+
+.sale-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0 0 18px;
+}
+
+.sale-summary div {
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--panel-alt);
+}
+
+.sale-summary dt {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sale-summary dd {
+    margin: 6px 0 0;
+    color: var(--navy);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.sale-meta {
+    display: block;
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.sale-table-wrap {
+    overflow-x: auto;
+}
+
+.sale-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.sale-table th,
+.sale-table td {
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+}
+
+.sale-table th {
+    color: var(--muted);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sale-table .num,
+.sale-table tfoot td {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.sale-table tfoot th {
+    text-align: right;
+    color: var(--navy);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 1rem;
+}
+
+@media (max-width: 760px) {
+    .sale-summary {
+        grid-template-columns: 1fr;
+    }
+}

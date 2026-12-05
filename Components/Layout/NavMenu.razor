@@ -37,15 +37,18 @@
                 <NavLink href="/employee-access" class="nav-item">
                     <span>Employee access</span>
                 </NavLink>
+                <NavLink href="/sales/new" class="nav-item" Match="NavLinkMatch.All">
+                    <span>New sale</span>
+                </NavLink>
+                <NavLink href="/sales" class="nav-item" Match="NavLinkMatch.All">
+                    <span>Sales history</span>
+                </NavLink>
+                <NavLink href="/inventory" class="nav-item" Match="NavLinkMatch.All">
+                    <span>Inventory</span>
+                </NavLink>
             </Authorized>
         </AuthorizeView>
 
-        <NavLink href="/dashboard" class="nav-item">
-            <span>Inventory</span>
-        </NavLink>
-        <NavLink href="/dashboard" class="nav-item">
-            <span>Sales</span>
-        </NavLink>
         <NavLink href="/dashboard" class="nav-item">
             <span>Reports</span>
         </NavLink>

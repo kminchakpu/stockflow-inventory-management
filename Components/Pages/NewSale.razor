@@ -1,0 +1,572 @@
+@page "/sales/new"
+@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@using System.ComponentModel.DataAnnotations
+@inject SaleService SaleService
+@inject CustomerService CustomerService
+@inject ProductService ProductService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>StockFlow | New Sale</PageTitle>
+
+<div class="sale-page">
+    <div class="page-intro">
+        <div>
+            <span class="eyebrow">Sales</span>
+            <h1>New sale</h1>
+        </div>
+        <div class="page-actions">
+            <a class="secondary-button" href="/sales">Sales history</a>
+        </div>
+    </div>
+
+    <ol class="sale-steps" aria-label="Sale progress">
+        <li class="@StepClass(1)">1. Customer</li>
+        <li class="@StepClass(2)">2. Products</li>
+        <li class="@StepClass(3)">3. Review</li>
+    </ol>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sale-alert" role="alert">@_errorMessage</div>
+    }
+
+    @if (_step == 1)
+    {
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Customer</h3>
+            </div>
+
+            @if (_isLoading)
+            {
+                <p class="sale-note">Loading customers...</p>
+            }
+            else if (_customers.Count == 0 && !_showNewCustomer)
+            {
+                <p class="sale-note">No active customers yet. Register one to continue this sale.</p>
+            }
+            else
+            {
+                <div class="form-field">
+                    <label for="customer-search">Find a customer</label>
+                    <input id="customer-search" class="form-control" @bind="_customerSearch" @bind:event="oninput" placeholder="Name, phone, or email" />
+                </div>
+                <div class="form-field">
+                    <label for="customer-select">Customer</label>
+                    <select id="customer-select" class="form-control" @bind="_customerId">
+                        <option value="0">Select a customer</option>
+                        @foreach (var customer in FilteredCustomers)
+                        {
+                            <option value="@customer.Id">@customer.FirstName @customer.LastName (@customer.PhoneNumber)</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            <div class="sale-actions">
+                <button type="button" class="secondary-button" @onclick="ToggleNewCustomer">
+                    @(_showNewCustomer ? "Cancel new customer" : "Register a new customer")
+                </button>
+                <button type="button" class="primary-button" @onclick="GoToProductsAsync" disabled="@(_isLoading || _isLoadingProducts || _customerId <= 0)">
+                    @(_isLoadingProducts ? "Loading products..." : "Continue")
+                </button>
+            </div>
+
+            @if (_showNewCustomer)
+            {
+                <EditForm Model="_newCustomer" OnValidSubmit="CreateCustomerAsync">
+                    <DataAnnotationsValidator />
+                    @if (!string.IsNullOrWhiteSpace(_customerFormError))
+                    {
+                        <div class="sale-alert" role="alert">@_customerFormError</div>
+                    }
+                    <div class="sale-form-grid">
+                        <div class="form-field">
+                            <label for="new-customer-first">First name</label>
+                            <InputText id="new-customer-first" class="form-control" @bind-Value="_newCustomer.FirstName" />
+                            <ValidationMessage For="@(() => _newCustomer.FirstName)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="new-customer-last">Last name</label>
+                            <InputText id="new-customer-last" class="form-control" @bind-Value="_newCustomer.LastName" />
+                            <ValidationMessage For="@(() => _newCustomer.LastName)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="new-customer-phone">Phone number</label>
+                            <InputText id="new-customer-phone" class="form-control" @bind-Value="_newCustomer.PhoneNumber" />
+                            <ValidationMessage For="@(() => _newCustomer.PhoneNumber)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="new-customer-email">Email</label>
+                            <InputText id="new-customer-email" class="form-control" @bind-Value="_newCustomer.Email" />
+                        </div>
+                    </div>
+                    <div class="sale-actions">
+                        <button type="submit" class="primary-button" disabled="@_isSavingCustomer">
+                            @(_isSavingCustomer ? "Saving..." : "Save customer")
+                        </button>
+                    </div>
+                </EditForm>
+            }
+        </section>
+    }
+    else if (_step == 2)
+    {
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Products</h3>
+                <span class="pill neutral">@_cart.Count in this sale</span>
+            </div>
+
+            <div class="form-field">
+                <label for="product-search">Search products</label>
+                <input id="product-search" type="search" class="form-control" @bind="_productSearch" @bind:event="oninput" placeholder="Name or SKU" />
+            </div>
+
+            @if (_products.Count == 0)
+            {
+                <p class="sale-note">No active products are available. An administrator needs to add products before a sale can be completed.</p>
+            }
+            else if (!FilteredProducts.Any())
+            {
+                <p class="sale-note">No products match that search.</p>
+            }
+            else
+            {
+                <div class="sale-table-wrap">
+                    <table class="sale-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Product</th>
+                                <th scope="col">SKU</th>
+                                <th scope="col" class="num">Price</th>
+                                <th scope="col" class="num">Available</th>
+                                <th scope="col"><span class="sr-only">Add</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var product in FilteredProducts)
+                            {
+                                <tr>
+                                    <td>@product.Name</td>
+                                    <td>@product.SKU</td>
+                                    <td class="num">@product.SellingPrice.ToString("N2")</td>
+                                    <td class="num">@product.QuantityInStock</td>
+                                    <td class="num">
+                                        <button type="button" class="secondary-button sale-small-button" @onclick="() => AddProduct(product)">Add</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <h3 class="sale-subtitle">Selected products</h3>
+            @if (_cart.Count == 0)
+            {
+                <p class="sale-note">Add at least one product to continue.</p>
+            }
+            else
+            {
+                <div class="sale-table-wrap">
+                    <table class="sale-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Product</th>
+                                <th scope="col" class="num">Unit price</th>
+                                <th scope="col" class="num">Quantity</th>
+                                <th scope="col" class="num">Line total</th>
+                                <th scope="col"><span class="sr-only">Remove</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _cart)
+                            {
+                                <tr @key="line.ProductId">
+                                    <td>
+                                        <strong>@line.Name</strong>
+                                        <span class="sale-meta">@line.Sku</span>
+                                    </td>
+                                    <td class="num">@line.UnitPrice.ToString("N2")</td>
+                                <td class="num">
+                                    <label class="sr-only" for="@($"qty-{line.ProductId}")">Quantity for @line.Name</label>
+                                    <input id="@($"qty-{line.ProductId}")" class="form-control sale-qty" type="number" min="1" max="1000000" @bind="line.Quantity" />
+                                    <span class="sale-meta">Available: @line.Available</span>
+                                </td>
+                                    <td class="num">@LineAmount(line)</td>
+                                    <td class="num">
+                                        <button type="button" class="secondary-button sale-small-button" @onclick="() => _cart.Remove(line)">Remove</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="sale-total" aria-live="polite">Sale total <strong>@PreviewTotal.ToString("N2")</strong></p>
+                @if (!string.IsNullOrWhiteSpace(StockProblem))
+                {
+                    <div class="sale-alert" role="alert">@StockProblem</div>
+                }
+            }
+
+            <div class="sale-actions">
+                <button type="button" class="secondary-button" @onclick="() => SetStep(1)">Back</button>
+                <button type="button" class="primary-button" @onclick="GoToReview" disabled="@(!CartIsValid)">Review sale</button>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="panel">
+            <div class="panel-header">
+                <h3>Review sale</h3>
+            </div>
+            <p class="sale-note">Check the customer, quantities, and totals before completing the sale. Prices are taken from the catalog, and stock is reduced only after this sale is saved.</p>
+            @if (!string.IsNullOrWhiteSpace(StockProblem))
+            {
+                <div class="sale-alert" role="alert">@StockProblem</div>
+            }
+            <dl class="sale-summary">
+                <div>
+                    <dt>Customer</dt>
+                    <dd>@SelectedCustomerLabel</dd>
+                </div>
+                <div>
+                    <dt>Sale total</dt>
+                    <dd>@PreviewTotal.ToString("N2")</dd>
+                </div>
+            </dl>
+            <div class="sale-table-wrap">
+                <table class="sale-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Product</th>
+                            <th scope="col" class="num">Unit price</th>
+                            <th scope="col" class="num">Quantity</th>
+                            <th scope="col" class="num">Line total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in _cart)
+                        {
+                            <tr>
+                                <td>@line.Name</td>
+                                <td class="num">@line.UnitPrice.ToString("N2")</td>
+                                <td class="num">@line.Quantity</td>
+                                <td class="num">@LineAmount(line)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="sale-actions">
+                <button type="button" class="secondary-button" @onclick="() => SetStep(2)" disabled="@_isSaving">Back</button>
+                <button type="button" class="primary-button" @onclick="CompleteSaleAsync" disabled="@(_isSaving || !CartIsValid || !string.IsNullOrWhiteSpace(StockProblem))">
+                    @(_isSaving ? "Saving..." : "Complete sale")
+                </button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private readonly List<CustomerListItem> _customers = [];
+    private readonly List<ProductListItem> _products = [];
+    private readonly List<CartLine> _cart = [];
+    private readonly NewCustomerInput _newCustomer = new();
+
+    private int _step = 1;
+    private int _customerId;
+    private string _customerSearch = string.Empty;
+    private string _productSearch = string.Empty;
+    private string? _errorMessage;
+    private string? _customerFormError;
+    private bool _showNewCustomer;
+    private bool _isLoading = true;
+    private bool _isLoadingProducts;
+    private bool _isSavingCustomer;
+    private bool _isSaving;
+    private bool _productsLoaded;
+
+    private bool CartIsValid =>
+        _cart.Count > 0 && _cart.All(line => line.Quantity > 0);
+
+    private string? StockProblem =>
+        CartIsValid
+            ? SaleStock.Validate(_cart.Select(line => new SaleStockLine(line.Name, line.Available, line.Quantity)).ToList())
+            : null;
+
+    private decimal PreviewTotal =>
+        CartIsValid
+            ? SaleCalculator.SaleTotal(_cart.Select(line => SaleCalculator.LineTotal(line.UnitPrice, line.Quantity)))
+            : 0m;
+
+    private IEnumerable<CustomerListItem> FilteredCustomers =>
+        string.IsNullOrWhiteSpace(_customerSearch)
+            ? _customers
+            : _customers.Where(customer =>
+                $"{customer.FirstName} {customer.LastName}".Contains(_customerSearch.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                customer.PhoneNumber.Contains(_customerSearch.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                (customer.Email?.Contains(_customerSearch.Trim(), StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private IEnumerable<ProductListItem> FilteredProducts =>
+        string.IsNullOrWhiteSpace(_productSearch)
+            ? _products
+            : _products.Where(product =>
+                product.Name.Contains(_productSearch.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                product.SKU.Contains(_productSearch.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private string SelectedCustomerLabel
+    {
+        get
+        {
+            var customer = _customers.FirstOrDefault(item => item.Id == _customerId);
+            return customer is null
+                ? "Customer"
+                : $"{customer.FirstName} {customer.LastName}";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadCustomersAsync();
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load customers. Try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadCustomersAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var customers = await CustomerService.ListAsync(state.User);
+        _customers.Clear();
+        _customers.AddRange(customers);
+    }
+
+    private async Task LoadProductsAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var products = await ProductService.ListAsync(state.User);
+        _products.Clear();
+        _products.AddRange(products);
+        _productsLoaded = true;
+    }
+
+    private async Task GoToProductsAsync()
+    {
+        if (_customerId <= 0)
+        {
+            _errorMessage = "Select a customer before adding products.";
+            return;
+        }
+
+        _errorMessage = null;
+        _isLoadingProducts = true;
+
+        try
+        {
+            if (!_productsLoaded)
+                await LoadProductsAsync();
+
+            _step = 2;
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load products. Try again.";
+        }
+        finally
+        {
+            _isLoadingProducts = false;
+        }
+    }
+
+    private void GoToReview()
+    {
+        if (!CartIsValid)
+        {
+            _errorMessage = "Each product needs a quantity greater than zero.";
+            return;
+        }
+
+        _errorMessage = null;
+        _step = 3;
+    }
+
+    private void SetStep(int step)
+    {
+        _errorMessage = null;
+        _step = step;
+    }
+
+    private void ToggleNewCustomer()
+    {
+        _showNewCustomer = !_showNewCustomer;
+        _customerFormError = null;
+    }
+
+    private async Task CreateCustomerAsync()
+    {
+        _customerFormError = null;
+        _isSavingCustomer = true;
+
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var result = await CustomerService.CreateAsync(
+                state.User,
+                _newCustomer.FirstName,
+                _newCustomer.LastName,
+                _newCustomer.Email,
+                _newCustomer.PhoneNumber,
+                companyName: null,
+                address: null,
+                notes: null);
+
+            if (!result.Succeeded)
+            {
+                _customerFormError = result.Detail;
+                return;
+            }
+
+            await LoadCustomersAsync();
+            _customerId = result.CustomerId ?? _customerId;
+            _newCustomer.FirstName = string.Empty;
+            _newCustomer.LastName = string.Empty;
+            _newCustomer.PhoneNumber = string.Empty;
+            _newCustomer.Email = string.Empty;
+            _showNewCustomer = false;
+            _errorMessage = null;
+        }
+        catch (Exception)
+        {
+            _customerFormError = "The customer could not be saved. Try again.";
+        }
+        finally
+        {
+            _isSavingCustomer = false;
+        }
+    }
+
+    private void AddProduct(ProductListItem product)
+    {
+        var existing = _cart.FirstOrDefault(line => line.ProductId == product.Id);
+
+        if (existing is null)
+        {
+            _cart.Add(new CartLine
+            {
+                ProductId = product.Id,
+                Name = product.Name,
+                Sku = product.SKU,
+                UnitPrice = product.SellingPrice,
+                Available = product.QuantityInStock,
+                Quantity = 1
+            });
+        }
+        else if (existing.Quantity < 1000000)
+        {
+            existing.Available = product.QuantityInStock;
+            existing.Quantity++;
+        }
+
+        _errorMessage = null;
+    }
+
+    private async Task CompleteSaleAsync()
+    {
+        if (!CartIsValid)
+        {
+            _errorMessage = "Each product needs a quantity greater than zero.";
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(StockProblem))
+        {
+            _errorMessage = StockProblem;
+            return;
+        }
+
+        _isSaving = true;
+        _errorMessage = null;
+
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var result = await SaleService.CreateAsync(
+                state.User,
+                _customerId,
+                _cart.Select(line => new SaleLineInput(line.ProductId, line.Quantity)).ToList());
+
+            if (!result.Succeeded || result.SaleId is null)
+            {
+                _errorMessage = string.IsNullOrWhiteSpace(result.Detail)
+                    ? "The sale could not be completed. Try again."
+                    : result.Detail;
+                return;
+            }
+
+            Navigation.NavigateTo($"/sales/{result.SaleId.Value}");
+        }
+        catch (Exception)
+        {
+            _errorMessage = "The sale could not be completed. Try again.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private string StepClass(int step)
+    {
+        if (_step == step)
+            return "active";
+
+        return _step > step ? "done" : string.Empty;
+    }
+
+    private static string LineAmount(CartLine line)
+    {
+        return line.Quantity > 0
+            ? SaleCalculator.LineTotal(line.UnitPrice, line.Quantity).ToString("N2")
+            : "—";
+    }
+
+    private sealed class CartLine
+    {
+        public int ProductId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Sku { get; set; } = string.Empty;
+        public decimal UnitPrice { get; set; }
+        public int Available { get; set; }
+        public int Quantity { get; set; }
+    }
+
+    private sealed class NewCustomerInput
+    {
+        [Required(ErrorMessage = "First name is required.")]
+        [StringLength(100, ErrorMessage = "First name cannot exceed 100 characters.")]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Last name is required.")]
+        [StringLength(100, ErrorMessage = "Last name cannot exceed 100 characters.")]
+        public string LastName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Phone number is required.")]
+        [StringLength(30, ErrorMessage = "Phone number cannot exceed 30 characters.")]
+        public string PhoneNumber { get; set; } = string.Empty;
+
+        [StringLength(254, ErrorMessage = "Email address cannot exceed 254 characters.")]
+        public string? Email { get; set; }
+    }
+}

@@ -1,0 +1,64 @@
+.sale-page {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.sale-note {
+    margin: 0;
+    color: var(--muted);
+}
+
+.sale-alert {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #fff1f2;
+    color: #9f1239;
+    border: 1px solid rgba(217, 61, 81, 0.18);
+}
+
+.sale-search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.sale-search label {
+    width: 100%;
+    color: var(--muted);
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.sale-search .form-control {
+    flex: 1 1 240px;
+}
+
+.sale-table-wrap {
+    overflow-x: auto;
+}
+
+.sale-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.sale-table th,
+.sale-table td {
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+}
+
+.sale-table th {
+    color: var(--muted);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sale-table .num {
+    text-align: right;
+    white-space: nowrap;
+}
