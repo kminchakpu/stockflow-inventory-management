@@ -52,8 +52,11 @@ public sealed class CustomerService
         bool includeInactive = false,
         string? searchTerm = null)
     {
-        if (!await IsAdminAsync(actor))
+        if (!await IsEmployeeOrAdminAsync(actor))
             return [];
+
+        if (includeInactive && !await IsAdminAsync(actor))
+            includeInactive = false;
 
         var query = _db.Customers.AsNoTracking();
 
@@ -99,8 +102,8 @@ public sealed class CustomerService
         string? address,
         string? notes)
     {
-        if (!await IsAdminAsync(actor))
-            return CustomerActionResult.Fail(Forbidden, "Only an administrator can create customers.");
+        if (!await IsEmployeeOrAdminAsync(actor))
+            return CustomerActionResult.Fail(Forbidden, "You are not authorized to create customers.");
 
         var validation = ValidateCustomer(
             firstName,
@@ -166,8 +169,8 @@ public sealed class CustomerService
         string? address,
         string? notes)
     {
-        if (!await IsAdminAsync(actor))
-            return CustomerActionResult.Fail(Forbidden, "Only an administrator can update customers.");
+        if (!await IsEmployeeOrAdminAsync(actor))
+            return CustomerActionResult.Fail(Forbidden, "You are not authorized to update customers.");
 
         var customer = await _db.Customers.FindAsync(customerId);
 
@@ -314,6 +317,15 @@ public sealed class CustomerService
         var result = await _authorization.AuthorizeAsync(
             actor,
             StockFlowAuthorization.AdminPolicy);
+
+        return result.Succeeded;
+    }
+
+    private async Task<bool> IsEmployeeOrAdminAsync(ClaimsPrincipal actor)
+    {
+        var result = await _authorization.AuthorizeAsync(
+            actor,
+            StockFlowAuthorization.EmployeePolicy);
 
         return result.Succeeded;
     }
