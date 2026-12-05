@@ -1,10 +1,16 @@
-
 @page "/admin/overview"
 @layout StockFlow.Components.Admin.AdminLayout
 @attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
+
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using StockFlow.Components.Services
+
+@inject ProductService ProductService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
 <PageTitle>StockFlow | Admin Dashboard</PageTitle>
+
 <div class="dashboard-page">
     <section class="dashboard-welcome">
         <div>
@@ -12,11 +18,13 @@
             <h2>Welcome to your workspace</h2>
             <p>Monitor your inventory operations and manage your business from one place.</p>
         </div>
+
         <div class="dashboard-date">
             <span class="date-indicator"></span>
             <span>Administrative overview</span>
         </div>
     </section>
+
     <section class="dashboard-metrics" aria-label="Business overview">
         <article class="metric-card">
             <div class="metric-card-top">
@@ -26,6 +34,7 @@
             <strong class="metric-value">—</strong>
             <span class="metric-note">Available after product setup</span>
         </article>
+
         <article class="metric-card">
             <div class="metric-card-top">
                 <span class="metric-label">Total Customers</span>
@@ -34,14 +43,18 @@
             <strong class="metric-value">—</strong>
             <span class="metric-note">Available after customer setup</span>
         </article>
+
         <article class="metric-card">
             <div class="metric-card-top">
                 <span class="metric-label">Low Stock Products</span>
                 <span class="metric-icon stock-icon">⚑</span>
             </div>
-            <strong class="metric-value">—</strong>
-            <span class="metric-note">Requires inventory tracking</span>
+            <strong class="metric-value">
+                @(lowStockProducts?.Count ?? 0)
+            </strong>
+            <span class="metric-note">Products requiring restocking</span>
         </article>
+
         <article class="metric-card">
             <div class="metric-card-top">
                 <span class="metric-label">Total Sales</span>
@@ -51,6 +64,7 @@
             <span class="metric-note">Available after sales setup</span>
         </article>
     </section>
+
     <section class="dashboard-main-grid">
         <article class="dashboard-panel inventory-panel">
             <div class="panel-heading">
@@ -60,27 +74,89 @@
                 </div>
                 <span class="panel-icon">▥</span>
             </div>
+
             <div class="empty-state">
                 <div class="empty-state-icon">▤</div>
-                <h4>Inventory data is not available yet</h4>
-                <p>Product quantities, stock movements, and inventory summaries will appear here after the inventory module is implemented.</p>
+                <h4>Inventory summary</h4>
+                <p>
+                    Your inventory quantities are available in the
+                    Low Stock Alerts section whenever products need restocking.
+                </p>
             </div>
         </article>
+
         <article class="dashboard-panel alerts-panel">
             <div class="panel-heading">
                 <div>
                     <h3>Low Stock Alerts</h3>
                     <p>Products that need restocking.</p>
                 </div>
-                <span class="alert-count">—</span>
+
+                <span class="alert-count">
+                    @(lowStockProducts?.Count ?? 0)
+                </span>
             </div>
-            <div class="empty-state compact-empty-state">
-                <div class="empty-state-icon">⚑</div>
-                <h4>No stock information yet</h4>
-                <p>Low-stock alerts will appear when products and stock thresholds are configured.</p>
+
+            @if (isLoading)
+            {
+                <div class="empty-state compact-empty-state">
+                    <h4>Loading inventory...</h4>
+                    <p>Please wait while we retrieve stock information.</p>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(loadError))
+            {
+                <div class="empty-state compact-empty-state">
+                    <h4>Unable to load inventory</h4>
+                    <p>@loadError</p>
+                    <button class="btn btn-primary" @onclick="LoadDashboardDataAsync">
+                        Try Again
+                    </button>
+                </div>
+            }
+            else if (lowStockProducts is { Count: 0 })
+            {
+                <div class="empty-state compact-empty-state">
+                    <div class="empty-state-icon">✓</div>
+                    <h4>All stock levels are healthy</h4>
+                    <p>No products currently require restocking.</p>
+                </div>
+            }
+            else
+            {
+                <div class="low-stock-list">
+                    @foreach (var product in lowStockProducts!)
+                    {
+                        <div class="low-stock-item" @key="product.Id">
+                            <div class="low-stock-product">
+                                <strong>@product.Name</strong>
+                                <span>SKU: @product.SKU</span>
+                            </div>
+
+                            <div class="low-stock-quantities">
+                                <span>
+                                    Stock:
+                                    <strong>@product.QuantityInStock</strong>
+                                </span>
+
+                                <span>
+                                    Minimum:
+                                    <strong>@product.MinimumStockLevel</strong>
+                                </span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="panel-footer">
+                <button class="btn btn-primary" @onclick="LoadDashboardDataAsync" disabled="@isLoading">
+                    @(isLoading ? "Refreshing..." : "↻ Refresh")
+                </button>
             </div>
         </article>
     </section>
+
     <section class="dashboard-panel recent-sales-panel">
         <div class="panel-heading">
             <div>
@@ -89,6 +165,7 @@
             </div>
             <span class="panel-icon">▣</span>
         </div>
+
         <div class="empty-table-state">
             <div class="empty-state-icon">▧</div>
             <h4>Review completed sales</h4>
@@ -96,8 +173,58 @@
             <a href="/sales">Open sales history</a>
         </div>
     </section>
+
     <section class="dashboard-footer-note">
         <span class="footer-note-icon">ⓘ</span>
-        <p><strong>Workspace setup in progress.</strong> Your administrator dashboard is ready. Business statistics and management features will become available as the StockFlow modules are built.</p>
+        <p>
+            <strong>Workspace setup in progress.</strong>
+            Your administrator dashboard is ready. Business statistics
+            and management features will become available as the
+            StockFlow modules are built.
+        </p>
     </section>
 </div>
+
+@code {
+    private IReadOnlyList<ProductListItem>? lowStockProducts;
+
+    private bool isLoading = true;
+    private string? loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDashboardDataAsync();
+    }
+
+    private async Task LoadDashboardDataAsync()
+    {
+        isLoading = true;
+        loadError = null;
+
+        try
+        {
+            var authenticationState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authenticationState.User;
+
+            var products = await ProductService.ListAsync(
+                user,
+                includeInactive: false);
+
+            lowStockProducts = products
+                .Where(product => product.IsLowStock)
+                .OrderBy(product => product.QuantityInStock)
+                .ThenBy(product => product.Name)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            loadError = "An unexpected error occurred while retrieving inventory data.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}
