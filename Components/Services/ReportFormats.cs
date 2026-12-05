@@ -390,7 +390,7 @@ internal static class PdfFile
         var objects = new List<byte[]>
         {
             latin1.GetBytes("<< /Type /Catalog /Pages 2 0 R >>"),
-            [],
+            Array.Empty<byte>(),
             latin1.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
             latin1.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
         };

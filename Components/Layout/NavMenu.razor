@@ -18,7 +18,7 @@
                 </NavLink>
             </Authorized>
             <NotAuthorized>
-                <AuthorizeView Roles="@AppRoles.Employee">
+                <AuthorizeView Roles="@AppRoles.Employee" Context="employeeState">
                     <Authorized>
                         <NavLink href="/employee-access" class="nav-item" Match="NavLinkMatch.All">
                             <span>Overview</span>
