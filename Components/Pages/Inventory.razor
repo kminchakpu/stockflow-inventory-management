@@ -1,0 +1,107 @@
+@page "/inventory"
+@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@inject ProductService ProductService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>StockFlow | Inventory</PageTitle>
+
+<div class="sale-page">
+    <div class="page-intro">
+        <div>
+            <span class="eyebrow">Inventory</span>
+            <h1>Stock on hand</h1>
+        </div>
+        <div class="page-actions">
+            <AuthorizeView Roles="@AppRoles.Admin">
+                <Authorized>
+                    <a class="secondary-button" href="/admin/inventory">Adjust stock</a>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </div>
+
+    <p class="sale-note">Quantities update after a completed sale. Stock adjustments stay with administrators.</p>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sale-alert" role="alert">@_errorMessage</div>
+    }
+
+    <section class="panel">
+        <div class="sale-search">
+            <label for="stock-search">Search</label>
+            <input id="stock-search" type="search" class="form-control" placeholder="Product name or SKU" @bind="_searchTerm" @bind:event="oninput" />
+        </div>
+
+        @if (_isLoading)
+        {
+            <p class="sale-note">Loading stock...</p>
+        }
+        else if (FilteredProducts.Count == 0)
+        {
+            <p class="sale-note">@(_products.Count == 0 ? "No active products are in stock yet." : "No products match that search.")</p>
+        }
+        else
+        {
+            <div class="sale-table-wrap">
+                <table class="sale-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Product</th>
+                            <th scope="col">SKU</th>
+                            <th scope="col">Category</th>
+                            <th scope="col" class="num">On hand</th>
+                            <th scope="col" class="num">Minimum</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var product in FilteredProducts)
+                        {
+                            <tr>
+                                <td>@product.Name</td>
+                                <td>@product.SKU</td>
+                                <td>@product.CategoryName</td>
+                                <td class="num">@product.QuantityInStock</td>
+                                <td class="num">@product.MinimumStockLevel</td>
+                                <td>@(product.IsLowStock ? "Low stock" : "In stock")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private readonly List<ProductListItem> _products = [];
+    private string _searchTerm = string.Empty;
+    private string? _errorMessage;
+    private bool _isLoading = true;
+
+    private List<ProductListItem> FilteredProducts =>
+        string.IsNullOrWhiteSpace(_searchTerm)
+            ? _products
+            : _products.Where(product =>
+                product.Name.Contains(_searchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                product.SKU.Contains(_searchTerm.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var products = await ProductService.ListAsync(state.User);
+            _products.AddRange(products);
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load inventory. Try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}

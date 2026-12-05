@@ -20,10 +20,13 @@ public sealed record CustomerListItem(
     bool IsActive,
     DateTime CreatedAt);
 
-public sealed record CustomerActionResult(bool Succeeded, string Code, string Detail)
+public sealed record CustomerActionResult(bool Succeeded, string Code, string Detail, int? CustomerId = null)
 {
-    public static CustomerActionResult Ok(string code) => new(true, code, string.Empty);
-    public static CustomerActionResult Fail(string code, string detail) => new(false, code, detail);
+    public static CustomerActionResult Ok(string code, int? customerId = null) =>
+        new(true, code, string.Empty, customerId);
+
+    public static CustomerActionResult Fail(string code, string detail) =>
+        new(false, code, detail);
 }
 
 public sealed class CustomerService
@@ -155,7 +158,7 @@ public sealed class CustomerService
         _db.Customers.Add(customer);
         await _db.SaveChangesAsync();
 
-        return CustomerActionResult.Ok(Created);
+        return CustomerActionResult.Ok(Created, customer.Id);
     }
 
     public async Task<CustomerActionResult> UpdateAsync(

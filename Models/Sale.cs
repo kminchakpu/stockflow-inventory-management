@@ -14,6 +14,12 @@ public enum PaymentStatus
     Paid = 3
 }
 
+/// <summary>
+/// A completed sale. The sale id is <see cref="Id"/>, the employee is
+/// <see cref="ProcessedByUserId"/>, and the sale date is <see cref="CreatedAt"/>.
+/// Line items are <see cref="Items"/>. Customer and product names are copied
+/// onto the sale so later edits do not change the historical record.
+/// </summary>
 public class Sale
 {
     public int Id { get; set; }
