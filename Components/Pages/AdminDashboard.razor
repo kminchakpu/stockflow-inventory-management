@@ -1,11 +1,15 @@
+
 @page "/admin"
 @page "/admin/overview"
 @layout StockFlow.Components.Admin.AdminLayout
 @attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using StockFlow.Components.Services
+@using StockFlow.Models
 @inject DashboardService DashboardService
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ILogger<AdminDashboard> Logger
 
 <PageTitle>StockFlow | Admin Dashboard</PageTitle>
 
@@ -14,23 +18,28 @@
         <div>
             <span class="dashboard-eyebrow">OVERVIEW</span>
             <h2>Welcome to your workspace</h2>
-            <p>Product, customer, stock, and sales figures come from the current records.</p>
+            <p>Monitor your inventory operations and manage your business from one place.</p>
         </div>
         <div class="dashboard-date">
             <span class="date-indicator"></span>
-            <span>@DateTime.Now.ToString("dd MMM yyyy")</span>
+            <span>Administrative overview</span>
         </div>
     </section>
 
-    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    @if (_isLoading)
     {
-        <div class="dashboard-alert" role="alert">@_errorMessage</div>
+        <div class="dashboard-panel">
+            <p>Loading dashboard data...</p>
+        </div>
     }
-    else if (_isLoading)
+    else if (!string.IsNullOrWhiteSpace(_errorMessage))
     {
-        <p class="dashboard-loading">Loading workspace figures...</p>
+        <div class="dashboard-panel" role="alert">
+            <h3>Dashboard data could not be loaded</h3>
+            <p>@_errorMessage</p>
+        </div>
     }
-    else if (_data is not null)
+    else if (_dashboard is not null)
     {
         <section class="dashboard-metrics" aria-label="Business overview">
             <article class="metric-card">
@@ -38,32 +47,35 @@
                     <span class="metric-label">Total Products</span>
                     <span class="metric-icon products-icon">▤</span>
                 </div>
-                <strong class="metric-value">@_data.ProductCount</strong>
-                <span class="metric-note">@_data.ActiveProductCount active</span>
+                <strong class="metric-value">@_dashboard.Summary.TotalProducts.ToString("N0")</strong>
+                <span class="metric-note">Active products</span>
             </article>
+
             <article class="metric-card">
                 <div class="metric-card-top">
                     <span class="metric-label">Total Customers</span>
                     <span class="metric-icon customers-icon">♙</span>
                 </div>
-                <strong class="metric-value">@_data.CustomerCount</strong>
-                <span class="metric-note">@_data.ActiveCustomerCount active</span>
+                <strong class="metric-value">@_dashboard.Summary.TotalCustomers.ToString("N0")</strong>
+                <span class="metric-note">Active customers</span>
             </article>
+
             <article class="metric-card">
                 <div class="metric-card-top">
                     <span class="metric-label">Low Stock Products</span>
                     <span class="metric-icon stock-icon">⚑</span>
                 </div>
-                <strong class="metric-value">@_data.LowStockCount</strong>
-                <span class="metric-note">At or below the minimum level</span>
+                <strong class="metric-value">@_dashboard.Summary.LowStockProducts.ToString("N0")</strong>
+                <span class="metric-note">Products requiring attention</span>
             </article>
+
             <article class="metric-card">
                 <div class="metric-card-top">
                     <span class="metric-label">Total Sales</span>
                     <span class="metric-icon sales-icon">▣</span>
                 </div>
-                <strong class="metric-value">@_data.SaleCount</strong>
-                <span class="metric-note">@_data.SalesTotal.ToString("N2") completed</span>
+                <strong class="metric-value">@_dashboard.Summary.TotalSales.ToString("N0")</strong>
+                <span class="metric-note">Revenue: ₦@_dashboard.Summary.TotalSalesRevenue.ToString("N2")</span>
             </article>
         </section>
 
@@ -72,65 +84,61 @@
                 <div class="panel-heading">
                     <div>
                         <h3>Inventory Overview</h3>
-                        <p>@_data.UnitsOnHand units on hand · @_data.InventoryValue.ToString("N2") at selling price</p>
+                        <p>Keep track of your stock levels.</p>
                     </div>
-                    <a class="panel-link" href="/admin/inventory">Open inventory</a>
+                    <span class="panel-icon">▥</span>
                 </div>
-                @if (_data.Inventory.Count == 0)
-                {
-                    <div class="empty-state">
-                        <div class="empty-state-icon">▤</div>
-                        <h4>No active products yet</h4>
-                        <p>Add a product to start tracking quantities.</p>
-                        <a href="/admin/products">Add a product</a>
+
+                <div class="inventory-summary">
+                    <div>
+                        <span class="metric-label">Total Units in Stock</span>
+                        <strong class="metric-value">@_dashboard.Summary.TotalUnitsInStock.ToString("N0")</strong>
                     </div>
-                }
-                else
-                {
-                    <ul class="dashboard-list">
-                        @foreach (var product in _data.Inventory)
-                        {
-                            <li>
-                                <span>
-                                    <strong>@product.Name</strong>
-                                    <small>@product.Sku</small>
-                                </span>
-                                <span class="@(product.Quantity <= product.MinimumStock ? "stock-low" : "")">@product.Quantity</span>
-                            </li>
-                        }
-                    </ul>
-                }
+                    <div>
+                        <span class="metric-label">Current Stock Valuation</span>
+                        <strong class="inventory-valuation">₦@_dashboard.Summary.StockValuation.ToString("N2")</strong>
+                    </div>
+                </div>
+
+                <a class="dashboard-panel-link" href="/admin/inventory">View inventory</a>
             </article>
+
             <article class="dashboard-panel alerts-panel">
                 <div class="panel-heading">
                     <div>
                         <h3>Low Stock Alerts</h3>
                         <p>Products that need restocking.</p>
                     </div>
-                    <span class="alert-count">@_data.LowStockCount</span>
+                    <span class="alert-count">@_dashboard.Summary.LowStockProducts</span>
                 </div>
-                @if (_data.LowStock.Count == 0)
+
+                @if (_dashboard.LowStockProducts.Count == 0)
                 {
                     <div class="empty-state compact-empty-state">
-                        <div class="empty-state-icon">⚑</div>
+                        <div class="empty-state-icon">✓</div>
                         <h4>No low-stock products</h4>
-                        <p>Active products are above their minimum stock levels.</p>
+                        <p>All active products are above their minimum stock levels.</p>
                     </div>
                 }
                 else
                 {
-                    <ul class="dashboard-list">
-                        @foreach (var product in _data.LowStock)
+                    <div class="low-stock-list">
+                        @foreach (var product in _dashboard.LowStockProducts)
                         {
-                            <li>
-                                <span>
-                                    <strong>@product.Name</strong>
-                                    <small>Minimum @product.MinimumStock</small>
-                                </span>
-                                <span class="stock-low">@product.Quantity</span>
-                            </li>
+                            <div class="low-stock-item" @key="product.ProductId">
+                                <div class="low-stock-product">
+                                    <strong>@product.ProductName</strong>
+                                    <span>@product.SKU · @product.CategoryName</span>
+                                </div>
+                                <div class="low-stock-quantity">
+                                    <strong>@product.QuantityInStock</strong>
+                                    <span>Min: @product.MinimumStockLevel</span>
+                                </div>
+                            </div>
                         }
-                    </ul>
+                    </div>
+
+                    <a class="dashboard-panel-link" href="/admin/inventory">Manage inventory</a>
                 }
             </article>
         </section>
@@ -139,45 +147,45 @@
             <div class="panel-heading">
                 <div>
                     <h3>Recent Sales</h3>
-                    <p>Latest completed transactions.</p>
+                    <p>Review the latest completed transactions.</p>
                 </div>
                 <span class="panel-icon">▣</span>
             </div>
-            @if (_data.RecentSales.Count == 0)
+
+            @if (_dashboard.RecentSales.Count == 0)
             {
                 <div class="empty-table-state">
                     <div class="empty-state-icon">▧</div>
                     <h4>No completed sales yet</h4>
-                    <p>Completed sales will be listed here with the customer, employee, and total.</p>
+                    <p>Completed sales will appear here as transactions are processed.</p>
                 </div>
             }
             else
             {
-                <div class="dashboard-table-wrap">
-                    <table class="dashboard-table">
+                <div class="recent-sales-table-wrapper">
+                    <table class="recent-sales-table">
                         <thead>
                             <tr>
-                                <th scope="col">Sale</th>
+                                <th scope="col">Sale Number</th>
                                 <th scope="col">Customer</th>
-                                <th scope="col">Employee</th>
                                 <th scope="col">Date</th>
-                                <th scope="col">Products</th>
-                                <th scope="col" class="num">Total</th>
+                                <th scope="col">Amount</th>
+                                <th scope="col">Payment Status</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var sale in _data.RecentSales)
+                            @foreach (var sale in _dashboard.RecentSales)
                             {
-                                <tr>
-                                    <td>
-                                        <strong>@sale.Id</strong>
-                                        <small>@sale.SaleNumber</small>
-                                    </td>
+                                <tr @key="sale.Id">
+                                    <td><strong>@sale.SaleNumber</strong></td>
                                     <td>@sale.CustomerName</td>
-                                    <td>@sale.EmployeeName</td>
-                                    <td>@sale.SoldAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
-                                    <td>@sale.ProductSummary</td>
-                                    <td class="num">@sale.TotalAmount.ToString("N2")</td>
+                                    <td>@sale.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                    <td>₦@sale.TotalAmount.ToString("N2")</td>
+                                    <td>
+                                        <span class="payment-status @GetPaymentStatusClass(sale.PaymentStatus)">
+                                            @GetPaymentStatusText(sale.PaymentStatus)
+                                        </span>
+                                    </td>
                                 </tr>
                             }
                         </tbody>
@@ -185,31 +193,71 @@
                 </div>
             }
         </section>
+
+        <section class="dashboard-footer-note">
+            <span class="footer-note-icon">ⓘ</span>
+            <p>
+                <strong>Dashboard updated.</strong>
+                These figures reflect the latest available business and inventory records.
+            </p>
+        </section>
     }
 </div>
 
 @code {
-    private AdminDashboardData? _data;
-    private string? _errorMessage;
+    private DashboardData? _dashboard;
     private bool _isLoading = true;
+    private string? _errorMessage;
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
-            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-            _data = await DashboardService.GetAdminAsync(state.User);
+            var authenticationState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
 
-            if (_data is null)
-                _errorMessage = "The workspace figures could not be loaded.";
+            _dashboard = await DashboardService.GetDashboardAsync(
+                authenticationState.User);
+
+            if (_dashboard is null)
+            {
+                _errorMessage = "You are not authorized to view dashboard data.";
+            }
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            _errorMessage = "The workspace figures could not be loaded.";
+            Logger.LogError(
+                exception,
+                "An error occurred while loading the admin dashboard.");
+
+            _errorMessage =
+                "An unexpected error occurred while loading dashboard information. Please refresh the page and try again.";
         }
         finally
         {
             _isLoading = false;
         }
+    }
+
+    private static string GetPaymentStatusText(PaymentStatus status)
+    {
+        return status switch
+        {
+            PaymentStatus.Paid => "Paid",
+            PaymentStatus.PartiallyPaid => "Partially Paid",
+            PaymentStatus.Unpaid => "Unpaid",
+            _ => status.ToString()
+        };
+    }
+
+    private static string GetPaymentStatusClass(PaymentStatus status)
+    {
+        return status switch
+        {
+            PaymentStatus.Paid => "payment-paid",
+            PaymentStatus.PartiallyPaid => "payment-partial",
+            PaymentStatus.Unpaid => "payment-unpaid",
+            _ => "payment-unpaid"
+        };
     }
 }

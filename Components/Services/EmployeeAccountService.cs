@@ -1,3 +1,4 @@
+
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,12 @@ using StockFlow.Models;
 
 namespace StockFlow.Components.Services;
 
-public sealed record EmployeeListItem(string Id, string FirstName, string LastName, string Email, bool IsActive);
+public sealed record EmployeeListItem(
+    string Id,
+    string FirstName,
+    string LastName,
+    string Email,
+    bool IsActive);
 
 public sealed record EmployeeActionResult(bool Succeeded, string Code, string Detail)
 {
@@ -43,16 +49,27 @@ public sealed class EmployeeAccountService
             return [];
 
         var employees = await _users.GetUsersInRoleAsync(Roles.Employee);
-        return employees
-            .Where(user => user.Email is not null)
-            .OrderBy(user => user.LastName)
-            .ThenBy(user => user.FirstName)
-            .Select(user => new EmployeeListItem(
+        var employeeList = new List<EmployeeListItem>();
+
+        foreach (var user in employees)
+        {
+            if (user.Email is null)
+                continue;
+
+            if (await _users.IsInRoleAsync(user, Roles.Admin))
+                continue;
+
+            employeeList.Add(new EmployeeListItem(
                 user.Id,
                 user.FirstName,
                 user.LastName,
-                user.Email!,
-                user.IsActive))
+                user.Email,
+                user.IsActive));
+        }
+
+        return employeeList
+            .OrderBy(user => user.LastName)
+            .ThenBy(user => user.FirstName)
             .ToList();
     }
 
@@ -90,13 +107,24 @@ public sealed class EmployeeAccountService
         };
 
         var created = await _users.CreateAsync(user, password);
+
         if (!created.Succeeded)
             return EmployeeActionResult.Fail(Validation, Describe(created));
 
         var assigned = await _users.AddToRoleAsync(user, Roles.Employee);
+
         if (!assigned.Succeeded)
         {
-            await _users.DeleteAsync(user);
+            var cleanup = await _users.DeleteAsync(user);
+
+            if (!cleanup.Succeeded)
+            {
+                return EmployeeActionResult.Fail(
+                    Validation,
+                    $"Employee role assignment failed: {Describe(assigned)} " +
+                    $"The newly created account could not be removed automatically: {Describe(cleanup)}");
+            }
+
             return EmployeeActionResult.Fail(Validation, Describe(assigned));
         }
 
@@ -115,6 +143,7 @@ public sealed class EmployeeAccountService
             return EmployeeActionResult.Fail(Forbidden, "Only an administrator can update employee accounts.");
 
         var user = await FindEmployeeAsync(userId);
+
         if (user is null)
             return EmployeeActionResult.Fail(NotFound, "Employee account was not found.");
 
@@ -144,9 +173,13 @@ public sealed class EmployeeAccountService
         user.UserName = normalizedEmail;
 
         if (emailChanged)
+        {
             user.EmailConfirmed = false;
+            user.SecurityStamp = Guid.NewGuid().ToString();
+        }
 
         var updated = await _users.UpdateAsync(user);
+
         if (!updated.Succeeded)
             return EmployeeActionResult.Fail(Validation, Describe(updated));
 
@@ -154,6 +187,7 @@ public sealed class EmployeeAccountService
         {
             var token = await _users.GeneratePasswordResetTokenAsync(user);
             var reset = await _users.ResetPasswordAsync(user, token, password);
+
             if (!reset.Succeeded)
                 return EmployeeActionResult.Fail(Validation, Describe(reset));
         }
@@ -161,32 +195,35 @@ public sealed class EmployeeAccountService
         return EmployeeActionResult.Ok(Updated);
     }
 
+    public async Task<EmployeeActionResult> DeleteAsync(
+        ClaimsPrincipal actor,
+        string? userId)
+    {
+        if (!await IsAdminAsync(actor))
+            return EmployeeActionResult.Fail(Forbidden, "Only an administrator can delete employee accounts.");
 
-public async Task<EmployeeActionResult> DeleteAsync(
-    ClaimsPrincipal actor,
-    string? userId)
-{
-    if (!await IsAdminAsync(actor))
-        return EmployeeActionResult.Fail(Forbidden, "Only an administrator can delete employee accounts.");
+        var user = await FindEmployeeAsync(userId);
 
-    var user = await FindEmployeeAsync(userId);
-    if (user is null)
-        return EmployeeActionResult.Fail(NotFound, "Employee account was not found.");
+        if (user is null)
+            return EmployeeActionResult.Fail(NotFound, "Employee account was not found.");
 
-    if (await _users.IsInRoleAsync(user, Roles.Admin))
-        return EmployeeActionResult.Fail(Forbidden, "Administrator accounts cannot be deleted here.");
+        if (await _users.IsInRoleAsync(user, Roles.Admin))
+            return EmployeeActionResult.Fail(Forbidden, "Administrator accounts cannot be deleted here.");
 
-    var actorId = actor.FindFirstValue(ClaimTypes.NameIdentifier);
-    if (!string.IsNullOrWhiteSpace(actorId) &&
-        string.Equals(actorId, user.Id, StringComparison.Ordinal))
-        return EmployeeActionResult.Fail(Forbidden, "You cannot delete your own account.");
+        var actorId = actor.FindFirstValue(ClaimTypes.NameIdentifier);
 
-    var deleted = await _users.DeleteAsync(user);
-    if (!deleted.Succeeded)
-        return EmployeeActionResult.Fail(Validation, Describe(deleted));
+        if (!string.IsNullOrWhiteSpace(actorId) &&
+            string.Equals(actorId, user.Id, StringComparison.Ordinal))
+            return EmployeeActionResult.Fail(Forbidden, "You cannot delete your own account.");
 
-    return EmployeeActionResult.Ok(Deleted);
-}
+        var deleted = await _users.DeleteAsync(user);
+
+        if (!deleted.Succeeded)
+            return EmployeeActionResult.Fail(Validation, Describe(deleted));
+
+        return EmployeeActionResult.Ok(Deleted);
+    }
+
     public async Task<EmployeeActionResult> SetActiveAsync(
         ClaimsPrincipal actor,
         string? userId,
@@ -196,20 +233,23 @@ public async Task<EmployeeActionResult> DeleteAsync(
             return EmployeeActionResult.Fail(Forbidden, "Only an administrator can enable or disable employee accounts.");
 
         var user = await FindEmployeeAsync(userId);
+
         if (user is null)
             return EmployeeActionResult.Fail(NotFound, "Employee account was not found.");
 
         if (await _users.IsInRoleAsync(user, Roles.Admin))
             return EmployeeActionResult.Fail(Forbidden, "Administrator accounts cannot be changed here.");
 
+        if (user.IsActive == isActive)
+            return EmployeeActionResult.Ok(isActive ? Enabled : Disabled);
+
         user.IsActive = isActive;
+        user.SecurityStamp = Guid.NewGuid().ToString();
+
         var updated = await _users.UpdateAsync(user);
+
         if (!updated.Succeeded)
             return EmployeeActionResult.Fail(Validation, Describe(updated));
-
-        var stampUpdated = await _users.UpdateSecurityStampAsync(user);
-        if (!stampUpdated.Succeeded)
-            return EmployeeActionResult.Fail(Validation, Describe(stampUpdated));
 
         return EmployeeActionResult.Ok(isActive ? Enabled : Disabled);
     }
@@ -220,6 +260,7 @@ public async Task<EmployeeActionResult> DeleteAsync(
             return null;
 
         var user = await _users.FindByIdAsync(userId);
+
         if (user is null || !await _users.IsInRoleAsync(user, Roles.Employee))
             return null;
 

@@ -1,0 +1,734 @@
+
+@page "/employee/orders"
+@layout StockFlow.Components.Employee.EmployeeLayout
+@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using StockFlow.Components.Services
+@using StockFlow.Models
+@using System.Security.Claims
+@inject OrdersService OrdersService
+@inject ProductService ProductService
+@inject CustomerService CustomerService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>StockFlow | Orders</PageTitle>
+
+<div class="employee-orders-page">
+    <section class="employee-orders-welcome">
+        <div>
+            <span class="employee-orders-eyebrow">SALES OPERATIONS</span>
+            <h2>Orders</h2>
+            <p>Create customer orders, review order details, and manage order progress.</p>
+        </div>
+        <button type="button" class="employee-order-primary-button" @onclick="ShowCreateForm">
+            <span>+</span> Create Order
+        </button>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="employee-order-alert employee-order-error" role="alert">@_errorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="employee-order-alert employee-order-success" role="status">@_successMessage</div>
+    }
+
+    @if (_showForm)
+    {
+        <section class="employee-order-form-panel">
+            <div class="employee-order-section-heading">
+                <div>
+                    <h3>Create New Order</h3>
+                    <p>Select a customer, add products, and review the order before saving.</p>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <div class="employee-order-alert employee-order-error" role="alert">@_formError</div>
+            }
+
+            <div class="employee-order-form-section">
+                <h4>Customer Information</h4>
+                <div class="employee-order-form-grid">
+                    <div class="employee-order-form-field">
+                        <label for="employee-order-customer">Registered Customer</label>
+                        <select id="employee-order-customer" class="employee-order-input" @bind="_selectedCustomerId">
+                            <option value="0">Walk-in / New Customer</option>
+                            @foreach (var customer in _customers)
+                            {
+                                <option value="@customer.Id">
+                                    @customer.FirstName @customer.LastName
+                                    @(string.IsNullOrWhiteSpace(customer.CompanyName) ? "" : $" - {customer.CompanyName}")
+                                </option>
+                            }
+                        </select>
+                    </div>
+
+                    @if (_selectedCustomerId == 0)
+                    {
+                        <div class="employee-order-form-field">
+                            <label for="employee-order-customer-name">Customer Name</label>
+                            <input id="employee-order-customer-name" class="employee-order-input" @bind="_customerName" placeholder="Enter customer name" />
+                        </div>
+                        <div class="employee-order-form-field">
+                            <label for="employee-order-customer-phone">Phone Number</label>
+                            <input id="employee-order-customer-phone" class="employee-order-input" @bind="_customerPhone" placeholder="Enter phone number" />
+                        </div>
+                    }
+                </div>
+
+                @if (_selectedCustomerId > 0)
+                {
+                    var selectedCustomer = _customers.FirstOrDefault(customer => customer.Id == _selectedCustomerId);
+                    if (selectedCustomer is not null)
+                    {
+                        <div class="employee-order-customer-hint">
+                            <span>@selectedCustomer.PhoneNumber</span>
+                            @if (!string.IsNullOrWhiteSpace(selectedCustomer.Email))
+                            {
+                                <span>@selectedCustomer.Email</span>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="employee-order-form-section">
+                <h4>Add Products</h4>
+                <div class="employee-order-product-entry">
+                    <div class="employee-order-form-field employee-order-product-select">
+                        <label for="employee-order-product">Product</label>
+                        <select id="employee-order-product" class="employee-order-input" @bind="_selectedProductId">
+                            <option value="0">Select a product</option>
+                            @foreach (var product in _products)
+                            {
+                                <option value="@product.Id">@product.Name (@product.SKU)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="employee-order-form-field employee-order-quantity-field">
+                        <label for="employee-order-quantity">Quantity</label>
+                        <input id="employee-order-quantity" class="employee-order-input" type="number" min="1" @bind="_selectedQuantity" />
+                    </div>
+                    <button type="button" class="employee-order-secondary-button employee-order-add-product" @onclick="AddProductToOrder">
+                        Add Product
+                    </button>
+                </div>
+
+                @if (_selectedProductId > 0)
+                {
+                    var selectedProduct = _products.FirstOrDefault(product => product.Id == _selectedProductId);
+                    if (selectedProduct is not null)
+                    {
+                        <div class="employee-order-stock-hint">
+                            Selling price: <strong>@FormatCurrency(selectedProduct.SellingPrice)</strong>
+                            <span>Available stock: <strong>@selectedProduct.QuantityInStock</strong></span>
+                        </div>
+                    }
+                }
+
+                @if (_orderItems.Count == 0)
+                {
+                    <div class="employee-order-items-empty">
+                        No products added yet. Select a product and quantity above.
+                    </div>
+                }
+                else
+                {
+                    <div class="employee-order-table-wrapper">
+                        <table class="employee-order-items-table">
+                            <thead>
+                                <tr>
+                                    <th>Product</th>
+                                    <th>Unit Price</th>
+                                    <th>Quantity</th>
+                                    <th>Line Total</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in _orderItems)
+                                {
+                                    <tr @key="item.ProductId">
+                                        <td>
+                                            <strong>@item.ProductName</strong>
+                                            <span>@item.SKU</span>
+                                        </td>
+                                        <td>@FormatCurrency(item.UnitPrice)</td>
+                                        <td>@item.Quantity</td>
+                                        <td><strong>@FormatCurrency(item.LineTotal)</strong></td>
+                                        <td>
+                                            <button type="button" class="employee-order-remove-button" @onclick="() => RemoveOrderItem(item.ProductId)">
+                                                Remove
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+
+            <div class="employee-order-form-section">
+                <h4>Order Summary</h4>
+                <div class="employee-order-summary-inputs">
+                    <div class="employee-order-form-field">
+                        <label for="employee-order-discount">Discount Amount (₦)</label>
+                        <input id="employee-order-discount" class="employee-order-input" type="number" min="0" step="0.01" @bind="_discountAmount" />
+                    </div>
+                    <div class="employee-order-form-field">
+                        <label for="employee-order-notes">Order Notes</label>
+                        <textarea id="employee-order-notes" class="employee-order-input employee-order-notes-input" maxlength="500" @bind="_notes" placeholder="Add optional order notes..."></textarea>
+                    </div>
+                </div>
+                <div class="employee-order-total-preview">
+                    <div><span>Subtotal</span><strong>@FormatCurrency(OrderSubtotal)</strong></div>
+                    <div><span>Discount</span><strong>@FormatCurrency(_discountAmount)</strong></div>
+                    <div class="employee-order-grand-total"><span>Order Total</span><strong>@FormatCurrency(OrderTotal)</strong></div>
+                </div>
+            </div>
+
+            <div class="employee-order-form-actions">
+                <button type="button" class="employee-order-secondary-button" @onclick="CancelForm" disabled="@_isSaving">
+                    Cancel
+                </button>
+                <button type="button" class="employee-order-primary-button" @onclick="CreateOrderAsync" disabled="@_isSaving">
+                    @(_isSaving ? "Creating..." : "Create Pending Order")
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (_selectedOrder is not null)
+    {
+        <section class="employee-order-details-panel">
+            <div class="employee-order-details-heading">
+                <div>
+                    <span class="employee-orders-eyebrow">ORDER DETAILS</span>
+                    <h3>@_selectedOrder.OrderNumber</h3>
+                    <p>Created @_selectedOrder.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</p>
+                </div>
+                <button type="button" class="employee-order-close-button" @onclick="CloseOrderDetails" aria-label="Close order details">×</button>
+            </div>
+
+            @if (_isLoadingDetails)
+            {
+                <div class="employee-order-items-empty">Loading order details...</div>
+            }
+            else
+            {
+                <div class="employee-order-detail-meta">
+                    <div><span>Customer</span><strong>@(_selectedOrder.CustomerName ?? "Walk-in Customer")</strong></div>
+                    <div><span>Phone</span><strong>@(_selectedOrder.CustomerPhone ?? "—")</strong></div>
+                    <div><span>Created By</span><strong>@_selectedOrder.CreatedByName</strong></div>
+                    <div>
+                        <span>Status</span>
+                        <strong><span class="employee-order-status-badge @GetStatusClass(_selectedOrder.Status)">@GetStatusLabel(_selectedOrder.Status)</span></strong>
+                    </div>
+                </div>
+
+                <div class="employee-order-table-wrapper">
+                    <table class="employee-order-items-table">
+                        <thead>
+                            <tr>
+                                <th>Product</th>
+                                <th>Unit Price</th>
+                                <th>Quantity</th>
+                                <th>Line Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _selectedOrderItems)
+                            {
+                                <tr @key="item.Id">
+                                    <td><strong>@item.ProductName</strong><span>@item.SKU</span></td>
+                                    <td>@FormatCurrency(item.UnitPrice)</td>
+                                    <td>@item.Quantity</td>
+                                    <td><strong>@FormatCurrency(item.LineTotal)</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="employee-order-detail-total">
+                    <div><span>Subtotal</span><strong>@FormatCurrency(_selectedOrder.Subtotal)</strong></div>
+                    <div><span>Discount</span><strong>@FormatCurrency(_selectedOrder.DiscountAmount)</strong></div>
+                    <div><span>Total Amount</span><strong>@FormatCurrency(_selectedOrder.TotalAmount)</strong></div>
+                </div>
+
+                @if (_selectedOrder.Status == OrderStatus.Pending || _selectedOrder.Status == OrderStatus.Confirmed)
+                {
+                    <div class="employee-order-detail-actions">
+                        @if (_selectedOrder.Status == OrderStatus.Pending)
+                        {
+                            <button type="button" class="employee-order-primary-button" @onclick="() => ConfirmOrderAsync(_selectedOrder)" disabled="@_isProcessing">
+                                Confirm Order
+                            </button>
+                        }
+                        <button type="button" class="employee-order-danger-button" @onclick="() => CancelOrderAsync(_selectedOrder)" disabled="@_isProcessing">
+                            Cancel Order
+                        </button>
+                    </div>
+                }
+            }
+        </section>
+    }
+
+    <section class="employee-order-summary-cards" aria-label="Order summary">
+        <article class="employee-order-summary-card">
+            <span class="employee-order-summary-label">Total Orders</span>
+            <strong>@_orders.Count</strong>
+            <span>All recorded orders</span>
+        </article>
+        <article class="employee-order-summary-card">
+            <span class="employee-order-summary-label">Pending Orders</span>
+            <strong>@CountOrders(OrderStatus.Pending)</strong>
+            <span>Awaiting confirmation</span>
+        </article>
+        <article class="employee-order-summary-card">
+            <span class="employee-order-summary-label">Confirmed Orders</span>
+            <strong>@CountOrders(OrderStatus.Confirmed)</strong>
+            <span>Ready for sales processing</span>
+        </article>
+        <article class="employee-order-summary-card">
+            <span class="employee-order-summary-label">Cancelled Orders</span>
+            <strong>@CountOrders(OrderStatus.Cancelled)</strong>
+            <span>Orders cancelled</span>
+        </article>
+    </section>
+
+    <section class="employee-order-panel">
+        <div class="employee-order-panel-heading">
+            <div>
+                <h3>All Orders</h3>
+                <p>Review customer orders and manage their processing status.</p>
+            </div>
+            <div class="employee-order-panel-controls">
+                <div class="employee-order-search">
+                    <label for="employee-order-search">Search</label>
+                    <input id="employee-order-search" type="search" @bind="_searchTerm" @bind:event="oninput" @bind:after="LoadOrdersAsync" placeholder="Order number, customer..." />
+                </div>
+                <div class="employee-order-filter">
+                    <label for="employee-order-status-filter">Status</label>
+                    <select id="employee-order-status-filter" @bind="_statusFilter" @bind:after="LoadOrdersAsync">
+                        <option value="all">All orders</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Confirmed">Confirmed</option>
+                        <option value="Converted">Converted</option>
+                        <option value="Cancelled">Cancelled</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        @if (_isLoading)
+        {
+            <div class="employee-order-empty-state">
+                <h4>Loading orders...</h4>
+                <p>Please wait while we retrieve your order records.</p>
+            </div>
+        }
+        else if (_orders.Count == 0)
+        {
+            <div class="employee-order-empty-state">
+                <div class="employee-order-empty-icon">▧</div>
+                <h4>No orders found</h4>
+                <p>@(string.IsNullOrWhiteSpace(_searchTerm) && _statusFilter == "all" ? "Orders will appear here after you create your first customer order." : "Try adjusting your search or status filter.")</p>
+                @if (string.IsNullOrWhiteSpace(_searchTerm) && _statusFilter == "all")
+                {
+                    <button type="button" class="employee-order-secondary-button" @onclick="ShowCreateForm">
+                        Create First Order
+                    </button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="employee-order-table-wrapper">
+                <table class="employee-order-table">
+                    <thead>
+                        <tr>
+                            <th>Order</th>
+                            <th>Customer</th>
+                            <th>Items</th>
+                            <th>Total Amount</th>
+                            <th>Created By</th>
+                            <th>Date</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var order in _orders)
+                        {
+                            <tr @key="order.Id">
+                                <td><strong>@order.OrderNumber</strong></td>
+                                <td>
+                                    <strong>@(order.CustomerName ?? "Walk-in Customer")</strong>
+                                    <span class="employee-order-record-subtext">@(order.CustomerPhone ?? "No phone provided")</span>
+                                </td>
+                                <td>@order.ItemCount</td>
+                                <td><strong>@FormatCurrency(order.TotalAmount)</strong></td>
+                                <td>@order.CreatedByName</td>
+                                <td>@order.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td><span class="employee-order-status-badge @GetStatusClass(order.Status)">@GetStatusLabel(order.Status)</span></td>
+                                <td>
+                                    <div class="employee-order-row-actions">
+                                        <button type="button" class="employee-order-view-button" @onclick="() => ViewOrderAsync(order)">View</button>
+                                        @if (order.Status == OrderStatus.Pending)
+                                        {
+                                            <button type="button" class="employee-order-confirm-button" @onclick="() => ConfirmOrderAsync(order)" disabled="@_isProcessing">
+                                                Confirm
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private List<OrderListItem> _orders = [];
+    private List<EmployeeProductListItem> _products = [];
+    private List<CustomerOrderOption> _customers = [];
+    private List<OrderItemListItem> _selectedOrderItems = [];
+    private readonly List<OrderDraftItem> _orderItems = [];
+    private OrderListItem? _selectedOrder;
+    private string _searchTerm = string.Empty;
+    private string _statusFilter = "all";
+    private string _customerName = string.Empty;
+    private string _customerPhone = string.Empty;
+    private string _notes = string.Empty;
+    private string? _errorMessage;
+    private string? _successMessage;
+    private string? _formError;
+    private int _selectedCustomerId;
+    private int _selectedProductId;
+    private int _selectedQuantity = 1;
+    private decimal _discountAmount;
+    private bool _showForm;
+    private bool _isLoading = true;
+    private bool _isLoadingDetails;
+    private bool _isSaving;
+    private bool _isProcessing;
+    private ClaimsPrincipal _actor = new ClaimsPrincipal(new ClaimsIdentity());
+
+    private decimal OrderSubtotal => _orderItems.Sum(item => item.LineTotal);
+    private decimal OrderTotal => OrderSubtotal - _discountAmount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _actor = authenticationState.User;
+            await LoadSupportingDataAsync();
+            await LoadOrdersAsync();
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load order management data. Please try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadSupportingDataAsync()
+    {
+        _products = (await ProductService.ListForEmployeeAsync(_actor)).ToList();
+        _customers = (await CustomerService.ListForOrderSelectionAsync(_actor)).ToList();
+    }
+
+    private async Task LoadOrdersAsync()
+    {
+        var status = Enum.TryParse<OrderStatus>(_statusFilter, out var parsedStatus)
+            ? parsedStatus
+            : (OrderStatus?)null;
+
+        var orders = await OrdersService.ListAsync(_actor, _searchTerm, status);
+        _orders = orders.ToList();
+    }
+
+    private void ShowCreateForm()
+    {
+        _selectedOrder = null;
+        _selectedOrderItems.Clear();
+        _orderItems.Clear();
+        _selectedCustomerId = 0;
+        _selectedProductId = 0;
+        _selectedQuantity = 1;
+        _customerName = string.Empty;
+        _customerPhone = string.Empty;
+        _discountAmount = 0;
+        _notes = string.Empty;
+        _formError = null;
+        _errorMessage = null;
+        _successMessage = null;
+        _showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        _showForm = false;
+        _formError = null;
+        _orderItems.Clear();
+    }
+
+    private void AddProductToOrder()
+    {
+        _formError = null;
+
+        if (_selectedProductId <= 0)
+        {
+            _formError = "Please select a product.";
+            return;
+        }
+
+        if (_selectedQuantity <= 0)
+        {
+            _formError = "Enter a quantity greater than zero.";
+            return;
+        }
+
+        var product = _products.FirstOrDefault(item => item.Id == _selectedProductId);
+
+        if (product is null)
+        {
+            _formError = "The selected product is no longer available.";
+            return;
+        }
+
+        var existing = _orderItems.FirstOrDefault(item => item.ProductId == product.Id);
+
+        if (existing is not null)
+        {
+            existing.Quantity += _selectedQuantity;
+            existing.LineTotal = existing.Quantity * existing.UnitPrice;
+        }
+        else
+        {
+            _orderItems.Add(new OrderDraftItem
+            {
+                ProductId = product.Id,
+                ProductName = product.Name,
+                SKU = product.SKU,
+                UnitPrice = product.SellingPrice,
+                Quantity = _selectedQuantity,
+                LineTotal = product.SellingPrice * _selectedQuantity
+            });
+        }
+
+        _selectedQuantity = 1;
+    }
+
+    private void RemoveOrderItem(int productId)
+    {
+        var item = _orderItems.FirstOrDefault(item => item.ProductId == productId);
+
+        if (item is not null)
+            _orderItems.Remove(item);
+    }
+
+    private async Task CreateOrderAsync()
+    {
+        _formError = null;
+
+        if (_orderItems.Count == 0)
+        {
+            _formError = "Add at least one product to the order.";
+            return;
+        }
+
+        if (_selectedCustomerId == 0 && string.IsNullOrWhiteSpace(_customerName))
+        {
+            _formError = "Enter the customer's name or select a registered customer.";
+            return;
+        }
+
+        if (_discountAmount < 0 || _discountAmount > OrderSubtotal)
+        {
+            _formError = "Discount must be zero or greater and cannot exceed the subtotal.";
+            return;
+        }
+
+        _isSaving = true;
+
+        try
+        {
+            var result = await OrdersService.CreateAsync(
+                _actor,
+                _selectedCustomerId > 0 ? _selectedCustomerId : null,
+                _selectedCustomerId == 0 ? _customerName : null,
+                _selectedCustomerId == 0 ? _customerPhone : null,
+                _orderItems.Select(item => new OrderItemInput(item.ProductId, item.Quantity)).ToList(),
+                _discountAmount,
+                _notes);
+
+            if (!result.Succeeded)
+            {
+                _formError = result.Detail;
+                return;
+            }
+
+            _showForm = false;
+            _orderItems.Clear();
+            await LoadOrdersAsync();
+            _successMessage = "Order created successfully and is awaiting confirmation.";
+        }
+        catch (Exception)
+        {
+            _formError = "An unexpected error occurred while creating the order.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task ViewOrderAsync(OrderListItem order)
+    {
+        _selectedOrder = order;
+        _selectedOrderItems.Clear();
+        _isLoadingDetails = true;
+
+        try
+        {
+            _selectedOrderItems = (await OrdersService.GetItemsAsync(_actor, order.Id)).ToList();
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load the selected order details.";
+        }
+        finally
+        {
+            _isLoadingDetails = false;
+        }
+    }
+
+    private void CloseOrderDetails()
+    {
+        _selectedOrder = null;
+        _selectedOrderItems.Clear();
+    }
+
+    private async Task ConfirmOrderAsync(OrderListItem order)
+    {
+        _isProcessing = true;
+        _errorMessage = null;
+        _successMessage = null;
+
+        try
+        {
+            var result = await OrdersService.ConfirmAsync(_actor, order.Id);
+
+            if (!result.Succeeded)
+            {
+                _errorMessage = result.Detail;
+                return;
+            }
+
+            await LoadOrdersAsync();
+
+            if (_selectedOrder?.Id == order.Id)
+            {
+                _selectedOrder = _orders.FirstOrDefault(item => item.Id == order.Id);
+
+                if (_selectedOrder is null)
+                    CloseOrderDetails();
+            }
+
+            _successMessage = "Order confirmed successfully. Stock has not been deducted.";
+        }
+        catch (Exception)
+        {
+            _errorMessage = "An unexpected error occurred while confirming the order.";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task CancelOrderAsync(OrderListItem order)
+    {
+        _isProcessing = true;
+        _errorMessage = null;
+        _successMessage = null;
+
+        try
+        {
+            var result = await OrdersService.CancelAsync(_actor, order.Id);
+
+            if (!result.Succeeded)
+            {
+                _errorMessage = result.Detail;
+                return;
+            }
+
+            await LoadOrdersAsync();
+
+            if (_selectedOrder?.Id == order.Id)
+            {
+                _selectedOrder = _orders.FirstOrDefault(item => item.Id == order.Id);
+
+                if (_selectedOrder is null)
+                    CloseOrderDetails();
+            }
+
+            _successMessage = "Order cancelled successfully.";
+        }
+        catch (Exception)
+        {
+            _errorMessage = "An unexpected error occurred while cancelling the order.";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private int CountOrders(OrderStatus status) =>
+        _orders.Count(order => order.Status == status);
+
+    private static string GetStatusLabel(OrderStatus status) => status switch
+    {
+        OrderStatus.Pending => "Pending",
+        OrderStatus.Confirmed => "Confirmed",
+        OrderStatus.Converted => "Converted",
+        OrderStatus.Cancelled => "Cancelled",
+        _ => status.ToString()
+    };
+
+    private static string GetStatusClass(OrderStatus status) => status switch
+    {
+        OrderStatus.Pending => "pending",
+        OrderStatus.Confirmed => "confirmed",
+        OrderStatus.Converted => "converted",
+        OrderStatus.Cancelled => "cancelled",
+        _ => "pending"
+    };
+
+    private static string FormatCurrency(decimal amount) => $"₦{amount:N2}";
+
+    private sealed class OrderDraftItem
+    {
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string SKU { get; set; } = string.Empty;
+        public decimal UnitPrice { get; set; }
+        public int Quantity { get; set; }
+        public decimal LineTotal { get; set; }
+    }
+}

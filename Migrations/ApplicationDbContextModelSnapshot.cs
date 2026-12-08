@@ -260,7 +260,10 @@ namespace StockFlow.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
-                    b.ToTable("Categories");
+                    b.ToTable("Categories", t =>
+                        {
+                            t.HasCheckConstraint("CK_Categories_Name_NotEmpty", "LENGTH(BTRIM(\"Name\")) > 0");
+                        });
                 });
 
             modelBuilder.Entity("StockFlow.Models.Customer", b =>
@@ -367,7 +370,162 @@ namespace StockFlow.Migrations
 
                     b.HasIndex("SaleId");
 
-                    b.ToTable("InventoryTransactions");
+                    b.ToTable("InventoryTransactions", t =>
+                        {
+                            t.HasCheckConstraint("CK_InventoryTransactions_NewQuantity_NonNegative", "\"NewQuantity\" >= 0");
+
+                            t.HasCheckConstraint("CK_InventoryTransactions_PreviousQuantity_NonNegative", "\"PreviousQuantity\" >= 0");
+
+                            t.HasCheckConstraint("CK_InventoryTransactions_TransactionType_Valid", "\"TransactionType\" IN (1, 2, 3, 4)");
+                        });
+                });
+
+            modelBuilder.Entity("StockFlow.Models.Order", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ConfirmedByUserId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ConvertedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CustomerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CustomerPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("OrderNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConfirmedByUserId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("OrderNumber")
+                        .IsUnique();
+
+                    b.ToTable("Orders", t =>
+                        {
+                            t.HasCheckConstraint("CK_Orders_DiscountAmount_NonNegative", "\"DiscountAmount\" >= 0");
+
+                            t.HasCheckConstraint("CK_Orders_Discount_NotGreaterThanSubtotal", "\"DiscountAmount\" <= \"Subtotal\"");
+
+                            t.HasCheckConstraint("CK_Orders_Status_Valid", "\"Status\" IN (1, 2, 3, 4)");
+
+                            t.HasCheckConstraint("CK_Orders_Subtotal_NonNegative", "\"Subtotal\" >= 0");
+
+                            t.HasCheckConstraint("CK_Orders_TotalAmount_NonNegative", "\"TotalAmount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("StockFlow.Models.OrderItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SKU")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("UnitCostPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("OrderItems", t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderItems_LineTotal_NonNegative", "\"LineTotal\" >= 0");
+
+                            t.HasCheckConstraint("CK_OrderItems_Quantity_Positive", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("CK_OrderItems_UnitCostPrice_NonNegative", "\"UnitCostPrice\" >= 0");
+
+                            t.HasCheckConstraint("CK_OrderItems_UnitPrice_NonNegative", "\"UnitPrice\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("StockFlow.Models.Product", b =>
@@ -425,7 +583,20 @@ namespace StockFlow.Migrations
                     b.HasIndex("SKU")
                         .IsUnique();
 
-                    b.ToTable("Products");
+                    b.ToTable("Products", t =>
+                        {
+                            t.HasCheckConstraint("CK_Products_CostPrice_NonNegative", "\"CostPrice\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_MinimumStockLevel_NonNegative", "\"MinimumStockLevel\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_Name_NotEmpty", "LENGTH(BTRIM(\"Name\")) > 0");
+
+                            t.HasCheckConstraint("CK_Products_QuantityInStock_NonNegative", "\"QuantityInStock\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_SKU_NotEmpty", "LENGTH(BTRIM(\"SKU\")) > 0");
+
+                            t.HasCheckConstraint("CK_Products_SellingPrice_NonNegative", "\"SellingPrice\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("StockFlow.Models.Sale", b =>
@@ -454,6 +625,9 @@ namespace StockFlow.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<int?>("OrderId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("PaymentStatus")
                         .HasColumnType("integer");
 
@@ -481,16 +655,50 @@ namespace StockFlow.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VoidedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("VoidedByUserId")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique();
 
                     b.HasIndex("ProcessedByUserId");
 
                     b.HasIndex("SaleNumber")
                         .IsUnique();
 
-                    b.ToTable("Sales");
+                    b.HasIndex("VoidedByUserId");
+
+                    b.ToTable("Sales", t =>
+                        {
+                            t.HasCheckConstraint("CK_Sales_DiscountAmount_NonNegative", "\"DiscountAmount\" >= 0");
+
+                            t.HasCheckConstraint("CK_Sales_Discount_NotGreaterThanSubtotal", "\"DiscountAmount\" <= \"Subtotal\"");
+
+                            t.HasCheckConstraint("CK_Sales_PaymentStatus_Valid", "\"PaymentStatus\" IN (1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_Sales_Status_Valid", "\"Status\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_Sales_Subtotal_NonNegative", "\"Subtotal\" >= 0");
+
+                            t.HasCheckConstraint("CK_Sales_TotalAmount_NonNegative", "\"TotalAmount\" >= 0");
+
+                            t.HasCheckConstraint("CK_Sales_VoidingMetadata_Consistent", "(\"Status\" = 1 AND \"VoidReason\" IS NULL AND \"VoidedAt\" IS NULL AND \"VoidedByName\" IS NULL AND \"VoidedByUserId\" IS NULL) OR (\"Status\" = 2 AND \"VoidReason\" IS NOT NULL AND LENGTH(BTRIM(\"VoidReason\")) > 0 AND \"VoidedAt\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("StockFlow.Models.SaleItem", b =>
@@ -538,7 +746,16 @@ namespace StockFlow.Migrations
 
                     b.HasIndex("SaleId");
 
-                    b.ToTable("SaleItems");
+                    b.ToTable("SaleItems", t =>
+                        {
+                            t.HasCheckConstraint("CK_SaleItems_LineTotal_NonNegative", "\"LineTotal\" >= 0");
+
+                            t.HasCheckConstraint("CK_SaleItems_Quantity_Positive", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("CK_SaleItems_UnitCostPrice_NonNegative", "\"UnitCostPrice\" >= 0");
+
+                            t.HasCheckConstraint("CK_SaleItems_UnitPrice_NonNegative", "\"UnitPrice\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("StockFlow.Models.SalePayment", b =>
@@ -580,7 +797,12 @@ namespace StockFlow.Migrations
 
                     b.HasIndex("SaleId");
 
-                    b.ToTable("SalePayments");
+                    b.ToTable("SalePayments", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalePayments_Amount_Positive", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_SalePayments_Method_Valid", "\"Method\" IN (1, 2, 3, 4)");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -659,6 +881,49 @@ namespace StockFlow.Migrations
                     b.Navigation("Sale");
                 });
 
+            modelBuilder.Entity("StockFlow.Models.Order", b =>
+                {
+                    b.HasOne("StockFlow.Models.ApplicationUser", "ConfirmedByUser")
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("StockFlow.Models.ApplicationUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("StockFlow.Models.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ConfirmedByUser");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("StockFlow.Models.OrderItem", b =>
+                {
+                    b.HasOne("StockFlow.Models.Order", "Order")
+                        .WithMany("Items")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StockFlow.Models.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("StockFlow.Models.Product", b =>
                 {
                     b.HasOne("StockFlow.Models.Category", "Category")
@@ -677,14 +942,28 @@ namespace StockFlow.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("StockFlow.Models.Order", "Order")
+                        .WithOne("Sale")
+                        .HasForeignKey("StockFlow.Models.Sale", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("StockFlow.Models.ApplicationUser", "ProcessedByUser")
                         .WithMany()
                         .HasForeignKey("ProcessedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("StockFlow.Models.ApplicationUser", "VoidedByUser")
+                        .WithMany()
+                        .HasForeignKey("VoidedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Customer");
 
+                    b.Navigation("Order");
+
                     b.Navigation("ProcessedByUser");
+
+                    b.Navigation("VoidedByUser");
                 });
 
             modelBuilder.Entity("StockFlow.Models.SaleItem", b =>
@@ -720,6 +999,13 @@ namespace StockFlow.Migrations
                         .IsRequired();
 
                     b.Navigation("ReceivedByUser");
+
+                    b.Navigation("Sale");
+                });
+
+            modelBuilder.Entity("StockFlow.Models.Order", b =>
+                {
+                    b.Navigation("Items");
 
                     b.Navigation("Sale");
                 });

@@ -1,3 +1,4 @@
+
 @page "/sales"
 @attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
 @inject SaleService SaleService
@@ -89,7 +90,7 @@
 </div>
 
 @code {
-    private readonly List<SaleListItem> _sales = [];
+    private readonly List<DirectSaleListItem> _sales = [];
     private string _searchTerm = string.Empty;
     private string? _errorMessage;
     private bool _isLoading = true;

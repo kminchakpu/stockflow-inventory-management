@@ -1,0 +1,669 @@
+
+@page "/admin/sales"
+@layout StockFlow.Components.Admin.AdminLayout
+@attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using StockFlow.Components.Services
+@using StockFlow.Models
+@using System.Security.Claims
+@inject SalesService SalesService
+@inject OrdersService OrdersService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+<PageTitle>StockFlow | Sales Management</PageTitle>
+<div class="sales-page">
+    <section class="sales-welcome">
+        <div>
+            <span class="sales-eyebrow">BUSINESS MANAGEMENT</span>
+            <h2>Sales Management</h2>
+            <p>Process confirmed orders, monitor completed sales, and manage customer payments.</p>
+        </div>
+    </section>
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sales-error" role="alert">@_errorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="sales-success" role="status">@_successMessage</div>
+    }
+    <section class="sales-summary-cards" aria-label="Sales summary">
+        <article class="sales-summary-card">
+            <span class="sales-summary-label">Total Sales</span>
+            <strong>@_sales.Count</strong>
+            <span>Recorded transactions</span>
+        </article>
+        <article class="sales-summary-card">
+            <span class="sales-summary-label">Sales Revenue</span>
+            <strong>@FormatCurrency(_sales.Where(sale => sale.Status == SaleStatus.Completed).Sum(sale => sale.TotalAmount))</strong>
+            <span>Value of completed sales</span>
+        </article>
+        <article class="sales-summary-card">
+            <span class="sales-summary-label">Payments Received</span>
+            <strong>@FormatCurrency(_sales.Where(sale => sale.Status == SaleStatus.Completed).Sum(sale => sale.AmountPaid))</strong>
+            <span>Money collected from customers</span>
+        </article>
+        <article class="sales-summary-card">
+            <span class="sales-summary-label">Outstanding Payments</span>
+            <strong>@FormatCurrency(_sales.Where(sale => sale.Status == SaleStatus.Completed).Sum(sale => sale.BalanceDue))</strong>
+            <span>Remaining customer balances</span>
+        </article>
+    </section>
+    <section class="sales-panel">
+        <div class="sales-panel-heading">
+            <div>
+                <h3>Confirmed Orders Ready for Sale</h3>
+                <p>Convert confirmed customer orders into completed sales. Inventory is deducted during conversion.</p>
+            </div>
+            <span class="sales-count-badge">@_confirmedOrders.Count ready</span>
+        </div>
+        @if (_isLoading)
+        {
+            <div class="sales-empty-state">
+                <h4>Loading confirmed orders...</h4>
+                <p>Please wait while we retrieve orders ready for processing.</p>
+            </div>
+        }
+        else if (_confirmedOrders.Count == 0)
+        {
+            <div class="sales-empty-state">
+                <div class="empty-sales-icon">↗</div>
+                <h4>No confirmed orders awaiting conversion</h4>
+                <p>Orders will appear here after they have been confirmed in Order Management.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sales-table-wrapper">
+                <table class="sales-table">
+                    <thead>
+                        <tr>
+                            <th>Order</th>
+                            <th>Customer</th>
+                            <th>Items</th>
+                            <th>Total Amount</th>
+                            <th>Confirmed Order Date</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var order in _confirmedOrders)
+                        {
+                            <tr @key="order.Id">
+                                <td><strong>@order.OrderNumber</strong></td>
+                                <td>
+                                    <strong>@(order.CustomerName ?? "Walk-in Customer")</strong>
+                                    <span class="sales-record-subtext">@(order.CustomerPhone ?? "No phone provided")</span>
+                                </td>
+                                <td>@order.ItemCount</td>
+                                <td><strong>@FormatCurrency(order.TotalAmount)</strong></td>
+                                <td>@order.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td>
+                                    <button type="button" class="sales-convert-button" @onclick="() => ConvertOrderAsync(order)" disabled="@_isProcessing">
+                                        @(_processingOrderId == order.Id ? "Processing..." : "Convert to Sale")
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    @if (_selectedSale is not null)
+    {
+        <section class="sales-details-panel">
+            <div class="sales-details-heading">
+                <div>
+                    <span class="sales-eyebrow">SALE DETAILS</span>
+                    <h3>@_selectedSale.SaleNumber</h3>
+                    <p>Created @_selectedSale.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</p>
+                </div>
+                <button type="button" class="sales-close-button" @onclick="CloseSaleDetails" aria-label="Close sale details">×</button>
+            </div>
+            @if (_isLoadingDetails)
+            {
+                <div class="sales-empty-state">Loading sale details...</div>
+            }
+            else
+            {
+                <div class="sales-detail-meta">
+                    <div><span>Customer</span><strong>@(_selectedSale.CustomerName ?? "Walk-in Customer")</strong></div>
+                    <div><span>Phone</span><strong>@(_selectedSale.CustomerPhone ?? "—")</strong></div>
+                    <div><span>Processed By</span><strong>@_selectedSale.ProcessedByName</strong></div>
+                    <div><span>Sale Status</span><strong><span class="sales-status-badge @GetSaleStatusClass(_selectedSale.Status)">@GetSaleStatusLabel(_selectedSale.Status)</span></strong></div>
+                    <div><span>Payment Status</span><strong><span class="sales-status-badge @GetPaymentStatusClass(_selectedSale.PaymentStatus)">@GetPaymentStatusLabel(_selectedSale.PaymentStatus)</span></strong></div>
+                </div>
+                @if (_selectedSale.OrderId.HasValue)
+                {
+                    <div class="sales-source-order">Created from order #@_selectedSale.OrderId</div>
+                }
+                @if (_selectedSale.Status == SaleStatus.Voided)
+                {
+                    <section class="sales-void-audit" aria-label="Sale void audit">
+                        <div class="sales-void-audit-heading">
+                            <h4>Sale Voided</h4>
+                            <span class="sales-status-badge voided">Voided</span>
+                        </div>
+                        <div class="sales-void-audit-grid">
+                            <div>
+                                <span>Voided By</span>
+                                <strong>@(_selectedSale.VoidedByName ?? "Administrator account unavailable")</strong>
+                            </div>
+                            <div>
+                                <span>Date and Time</span>
+                                <strong>@(_selectedSale.VoidedAt?.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") ?? "Not recorded")</strong>
+                            </div>
+                        </div>
+                        <div class="sales-void-reason">
+                            <span>Reason for Voiding</span>
+                            <p>@(_selectedSale.VoidReason ?? "No reason was recorded.")</p>
+                        </div>
+                        <p class="sales-void-audit-note">The original sale and payment records have been preserved. Inventory was restored through reversal transactions. Any customer refund must be handled separately.</p>
+                    </section>
+                }
+                @if (_selectedSale.Status == SaleStatus.Completed)
+                {
+                    <section class="sales-void-section">
+                        @if (!_showVoidConfirmation)
+                        {
+                            <div class="sales-void-intro">
+                                <div>
+                                    <h4>Void This Sale</h4>
+                                    <p>Administrators can void this transaction if it was recorded incorrectly or should no longer stand.</p>
+                                </div>
+                                <button type="button" class="sales-void-button" @onclick="ShowVoidConfirmation" disabled="@_isVoiding">Void Sale</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="sales-void-confirmation">
+                                <div>
+                                    <h4>Confirm Sale Voiding</h4>
+                                    <p>This action will mark the sale as voided and restore the quantities sold to inventory.</p>
+                                </div>
+                                <div class="sales-void-warning" role="note">
+                                    <strong>Important:</strong> Existing payment records will not be deleted, and customers will not automatically receive refunds. Any refund must be processed separately.
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(_voidError))
+                                {
+                                    <div class="sales-error" role="alert">@_voidError</div>
+                                }
+                                <div class="sales-form-field">
+                                    <label for="sales-void-reason">Reason for Voiding <span class="sales-required">*</span></label>
+                                    <textarea id="sales-void-reason" class="sales-form-input sales-void-textarea" maxlength="500" rows="4" @bind="_voidReason" placeholder="Explain why this sale is being voided..."></textarea>
+                                    <span class="sales-character-count">@_voidReason.Length / 500 characters</span>
+                                </div>
+                                <div class="sales-void-actions">
+                                    <button type="button" class="sales-cancel-void-button" @onclick="CancelVoidConfirmation" disabled="@_isVoiding">Cancel</button>
+                                    <button type="button" class="sales-confirm-void-button" @onclick="VoidSaleAsync" disabled="@_isVoiding">
+                                        @(_isVoiding ? "Voiding Sale..." : "Confirm and Void Sale")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </section>
+                }
+                <div class="sales-subsection-heading">
+                    <h4>Products Sold</h4>
+                </div>
+                <div class="sales-table-wrapper">
+                    <table class="sales-items-table">
+                        <thead>
+                            <tr><th>Product</th><th>Unit Price</th><th>Quantity</th><th>Line Total</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _selectedSaleItems)
+                            {
+                                <tr @key="item.Id">
+                                    <td><strong>@item.ProductName</strong><span>@item.SKU</span></td>
+                                    <td>@FormatCurrency(item.UnitPrice)</td>
+                                    <td>@item.Quantity</td>
+                                    <td><strong>@FormatCurrency(item.LineTotal)</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="sales-detail-total">
+                    <div><span>Subtotal</span><strong>@FormatCurrency(_selectedSale.Subtotal)</strong></div>
+                    <div><span>Discount</span><strong>@FormatCurrency(_selectedSale.DiscountAmount)</strong></div>
+                    <div class="sales-total-row"><span>Sale Total</span><strong>@FormatCurrency(_selectedSale.TotalAmount)</strong></div>
+                    <div><span>Amount Paid</span><strong>@FormatCurrency(_selectedSale.AmountPaid)</strong></div>
+                    <div class="sales-balance-row"><span>Outstanding Balance</span><strong>@FormatCurrency(_selectedSale.BalanceDue)</strong></div>
+                </div>
+                @if (_selectedSale.Status == SaleStatus.Completed && _selectedSale.BalanceDue > 0)
+                {
+                    <section class="sales-payment-form">
+                        <div>
+                            <h4>Record Customer Payment</h4>
+                            <p>Enter the amount received and select the payment method.</p>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_paymentError))
+                        {
+                            <div class="sales-error" role="alert">@_paymentError</div>
+                        }
+                        <div class="sales-payment-grid">
+                            <div class="sales-form-field">
+                                <label for="sales-payment-amount">Payment Amount (₦)</label>
+                                <input id="sales-payment-amount" class="sales-form-input" type="number" min="0.01" max="@_selectedSale.BalanceDue" step="0.01" @bind="_paymentAmount" />
+                            </div>
+                            <div class="sales-form-field">
+                                <label for="sales-payment-method">Payment Method</label>
+                                <select id="sales-payment-method" class="sales-form-input" @bind="_paymentMethod">
+                                    @foreach (var method in Enum.GetValues<PaymentMethod>())
+                                    {
+                                        <option value="@method">@GetPaymentMethodLabel(method)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="sales-form-field">
+                                <label for="sales-payment-reference">Reference (Optional)</label>
+                                <input id="sales-payment-reference" class="sales-form-input" maxlength="150" @bind="_paymentReference" placeholder="Transaction reference" />
+                            </div>
+                        </div>
+                        <div class="sales-payment-actions">
+                            <button type="button" class="sales-primary-button" @onclick="RecordPaymentAsync" disabled="@_isRecordingPayment">
+                                @(_isRecordingPayment ? "Recording..." : "Record Payment")
+                            </button>
+                        </div>
+                    </section>
+                }
+                <section class="sales-payment-history">
+                    <div class="sales-subsection-heading">
+                        <h4>Payment History</h4>
+                        <span>@_salePayments.Count payment(s)</span>
+                    </div>
+                    @if (_salePayments.Count == 0)
+                    {
+                        <div class="sales-items-empty">No payments have been recorded for this sale.</div>
+                    }
+                    else
+                    {
+                        <div class="sales-table-wrapper">
+                            <table class="sales-items-table">
+                                <thead>
+                                    <tr><th>Date Received</th><th>Amount</th><th>Method</th><th>Reference</th><th>Received By</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var payment in _salePayments)
+                                    {
+                                        <tr @key="payment.Id">
+                                            <td>@payment.ReceivedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                                            <td><strong>@FormatCurrency(payment.Amount)</strong></td>
+                                            <td>@GetPaymentMethodLabel(payment.Method)</td>
+                                            <td>@(payment.Reference ?? "—")</td>
+                                            <td>@payment.ReceivedByName</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            }
+        </section>
+    }
+    <section class="sales-panel">
+        <div class="sales-panel-heading">
+            <div>
+                <h3>All Sales</h3>
+                <p>Review transactions, payment status, and outstanding balances.</p>
+            </div>
+            <div class="sales-panel-controls">
+                <div class="sales-search">
+                    <label for="sales-search">Search</label>
+                    <input id="sales-search" type="search" @bind="_searchTerm" @bind:event="oninput" @bind:after="LoadSalesAsync" placeholder="Sale number, customer..." />
+                </div>
+                <div class="sales-filter">
+                    <label for="sales-payment-filter">Payment Status</label>
+                    <select id="sales-payment-filter" @bind="_paymentStatusFilter" @bind:after="LoadSalesAsync">
+                        <option value="all">All payments</option>
+                        <option value="Unpaid">Unpaid</option>
+                        <option value="PartiallyPaid">Partially Paid</option>
+                        <option value="Paid">Paid</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        @if (_isLoading)
+        {
+            <div class="sales-empty-state">
+                <h4>Loading sales...</h4>
+                <p>Please wait while we retrieve your sales records.</p>
+            </div>
+        }
+        else if (_sales.Count == 0)
+        {
+            <div class="sales-empty-state">
+                <div class="empty-sales-icon">▧</div>
+                <h4>No sales found</h4>
+                <p>@(string.IsNullOrWhiteSpace(_searchTerm) && _paymentStatusFilter == "all" ? "Sales will appear here after confirmed orders are converted into sales." : "Try adjusting your search or payment-status filter.")</p>
+            </div>
+        }
+        else
+        {
+            <div class="sales-table-wrapper">
+                <table class="sales-table">
+                    <thead>
+                        <tr>
+                            <th>Sale</th>
+                            <th>Customer</th>
+                            <th>Items</th>
+                            <th>Total Amount</th>
+                            <th>Amount Paid</th>
+                            <th>Balance Due</th>
+                            <th>Date</th>
+                            <th>Sale Status</th>
+                            <th>Payment Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var sale in _sales)
+                        {
+                            <tr @key="sale.Id">
+                                <td><strong>@sale.SaleNumber</strong></td>
+                                <td>
+                                    <strong>@(sale.CustomerName ?? "Walk-in Customer")</strong>
+                                    <span class="sales-record-subtext">@(sale.CustomerPhone ?? "No phone provided")</span>
+                                </td>
+                                <td>@sale.ItemCount</td>
+                                <td><strong>@FormatCurrency(sale.TotalAmount)</strong></td>
+                                <td>@FormatCurrency(sale.AmountPaid)</td>
+                                <td><strong>@FormatCurrency(sale.BalanceDue)</strong></td>
+                                <td>@sale.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td><span class="sales-status-badge @GetSaleStatusClass(sale.Status)">@GetSaleStatusLabel(sale.Status)</span></td>
+                                <td><span class="sales-status-badge @GetPaymentStatusClass(sale.PaymentStatus)">@GetPaymentStatusLabel(sale.PaymentStatus)</span></td>
+                                <td>
+                                    <button type="button" class="sales-view-button" @onclick="() => ViewSaleAsync(sale)">View</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+@code {
+    private List<SaleListItem> _sales = [];
+    private List<OrderListItem> _confirmedOrders = [];
+    private List<SaleItemListItem> _selectedSaleItems = [];
+    private List<SalePaymentListItem> _salePayments = [];
+    private SaleDetails? _selectedSale;
+    private ClaimsPrincipal _actor = new ClaimsPrincipal(new ClaimsIdentity());
+    private string _searchTerm = string.Empty;
+    private string _paymentStatusFilter = "all";
+    private string? _errorMessage;
+    private string? _successMessage;
+    private string? _paymentError;
+    private string? _voidError;
+    private string _paymentReference = string.Empty;
+    private string _voidReason = string.Empty;
+    private decimal _paymentAmount;
+    private PaymentMethod _paymentMethod = PaymentMethod.Cash;
+    private int? _processingOrderId;
+    private bool _isLoading = true;
+    private bool _isLoadingDetails;
+    private bool _isProcessing;
+    private bool _isRecordingPayment;
+    private bool _isVoiding;
+    private bool _showVoidConfirmation;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _actor = authenticationState.User;
+            await LoadSalesAsync();
+            await LoadConfirmedOrdersAsync();
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load sales management data. Please try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadSalesAsync()
+    {
+        var paymentStatus = Enum.TryParse<PaymentStatus>(_paymentStatusFilter, out var parsedStatus) ? parsedStatus : (PaymentStatus?)null;
+        var sales = await SalesService.ListAsync(_actor, _searchTerm, paymentStatus);
+        _sales = sales.ToList();
+    }
+
+    private async Task LoadConfirmedOrdersAsync()
+    {
+        var orders = await OrdersService.ListAsync(_actor, status: OrderStatus.Confirmed);
+        _confirmedOrders = orders.ToList();
+    }
+
+    private async Task ConvertOrderAsync(OrderListItem order)
+    {
+        if (_isProcessing)
+            return;
+        _isProcessing = true;
+        _processingOrderId = order.Id;
+        _errorMessage = null;
+        _successMessage = null;
+        try
+        {
+            var result = await SalesService.ConvertOrderAsync(_actor, order.Id);
+            if (!result.Succeeded)
+            {
+                _errorMessage = result.Detail;
+                return;
+            }
+            await LoadSalesAsync();
+            await LoadConfirmedOrdersAsync();
+            _successMessage = $"Order {order.OrderNumber} was converted into a sale successfully. Inventory has been deducted.";
+            var createdSale = _sales.FirstOrDefault(sale => sale.OrderId == order.Id);
+            if (createdSale is not null)
+                await ViewSaleAsync(createdSale);
+        }
+        catch (Exception)
+        {
+            _errorMessage = "An unexpected error occurred while converting the order into a sale.";
+        }
+        finally
+        {
+            _isProcessing = false;
+            _processingOrderId = null;
+        }
+    }
+
+    private async Task ViewSaleAsync(SaleListItem sale)
+    {
+        _selectedSale = null;
+        _selectedSaleItems.Clear();
+        _salePayments.Clear();
+        _paymentError = null;
+        _voidError = null;
+        _voidReason = string.Empty;
+        _showVoidConfirmation = false;
+        _isLoadingDetails = true;
+        try
+        {
+            _selectedSale = await SalesService.GetDetailsAsync(_actor, sale.Id);
+            if (_selectedSale is not null)
+            {
+                _selectedSaleItems = (await SalesService.GetItemsAsync(_actor, sale.Id)).ToList();
+                _salePayments = (await SalesService.GetPaymentsAsync(_actor, sale.Id)).ToList();
+                _paymentAmount = _selectedSale.BalanceDue;
+                _paymentReference = string.Empty;
+                _paymentMethod = PaymentMethod.Cash;
+            }
+        }
+        catch (Exception)
+        {
+            _errorMessage = "Unable to load the selected sale details.";
+        }
+        finally
+        {
+            _isLoadingDetails = false;
+        }
+    }
+
+    private void CloseSaleDetails()
+    {
+        _selectedSale = null;
+        _selectedSaleItems.Clear();
+        _salePayments.Clear();
+        _paymentError = null;
+        _voidError = null;
+        _voidReason = string.Empty;
+        _showVoidConfirmation = false;
+    }
+
+    private void ShowVoidConfirmation()
+    {
+        if (_selectedSale is null || _selectedSale.Status != SaleStatus.Completed || _isVoiding)
+            return;
+        _voidError = null;
+        _voidReason = string.Empty;
+        _showVoidConfirmation = true;
+    }
+
+    private void CancelVoidConfirmation()
+    {
+        if (_isVoiding)
+            return;
+        _showVoidConfirmation = false;
+        _voidError = null;
+        _voidReason = string.Empty;
+    }
+
+    private async Task VoidSaleAsync()
+    {
+        if (_selectedSale is null || _selectedSale.Status != SaleStatus.Completed || _isVoiding)
+            return;
+        var normalizedReason = _voidReason.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedReason))
+        {
+            _voidError = "Enter a reason before voiding this sale.";
+            return;
+        }
+        if (normalizedReason.Length > 500)
+        {
+            _voidError = "The void reason cannot exceed 500 characters.";
+            return;
+        }
+        _isVoiding = true;
+        _voidError = null;
+        _errorMessage = null;
+        _successMessage = null;
+        try
+        {
+            var saleId = _selectedSale.Id;
+            var saleNumber = _selectedSale.SaleNumber;
+            var result = await SalesService.VoidSaleAsync(_actor, saleId, normalizedReason);
+            if (!result.Succeeded)
+            {
+                _voidError = result.Detail;
+                return;
+            }
+            _showVoidConfirmation = false;
+            _voidReason = string.Empty;
+            await LoadSalesAsync();
+            var updatedSale = _sales.FirstOrDefault(sale => sale.Id == saleId);
+            if (updatedSale is not null)
+                await ViewSaleAsync(updatedSale);
+            _successMessage = $"Sale {saleNumber} was voided successfully. Inventory has been restored. Payment records have been preserved.";
+        }
+        catch (Exception)
+        {
+            _voidError = "An unexpected error occurred while voiding this sale. Refresh the sale before trying again.";
+        }
+        finally
+        {
+            _isVoiding = false;
+        }
+    }
+
+    private async Task RecordPaymentAsync()
+    {
+        if (_selectedSale is null || _isRecordingPayment)
+            return;
+        _paymentError = null;
+        if (_paymentAmount <= 0)
+        {
+            _paymentError = "Enter a payment amount greater than zero.";
+            return;
+        }
+        if (_paymentAmount > _selectedSale.BalanceDue)
+        {
+            _paymentError = $"Payment cannot exceed the outstanding balance of {FormatCurrency(_selectedSale.BalanceDue)}.";
+            return;
+        }
+        _isRecordingPayment = true;
+        try
+        {
+            var saleId = _selectedSale.Id;
+            var result = await SalesService.RecordPaymentAsync(_actor, saleId, _paymentAmount, _paymentMethod, _paymentReference);
+            if (!result.Succeeded)
+            {
+                _paymentError = result.Detail;
+                return;
+            }
+            await LoadSalesAsync();
+            var updatedSale = _sales.FirstOrDefault(sale => sale.Id == saleId);
+            if (updatedSale is not null)
+                await ViewSaleAsync(updatedSale);
+            _successMessage = "Customer payment recorded successfully.";
+        }
+        catch (Exception)
+        {
+            _paymentError = "An unexpected error occurred while recording the payment.";
+        }
+        finally
+        {
+            _isRecordingPayment = false;
+        }
+    }
+
+    private static string GetSaleStatusLabel(SaleStatus status) => status switch
+    {
+        SaleStatus.Completed => "Completed",
+        SaleStatus.Voided => "Voided",
+        _ => status.ToString()
+    };
+
+    private static string GetSaleStatusClass(SaleStatus status) => status switch
+    {
+        SaleStatus.Completed => "completed",
+        SaleStatus.Voided => "voided",
+        _ => "completed"
+    };
+
+    private static string GetPaymentStatusLabel(PaymentStatus status) => status switch
+    {
+        PaymentStatus.Unpaid => "Unpaid",
+        PaymentStatus.PartiallyPaid => "Partially Paid",
+        PaymentStatus.Paid => "Paid",
+        _ => status.ToString()
+    };
+
+    private static string GetPaymentStatusClass(PaymentStatus status) => status switch
+    {
+        PaymentStatus.Unpaid => "unpaid",
+        PaymentStatus.PartiallyPaid => "partial",
+        PaymentStatus.Paid => "paid",
+        _ => "unpaid"
+    };
+
+    private static string GetPaymentMethodLabel(PaymentMethod method) => method switch
+    {
+        PaymentMethod.Cash => "Cash",
+        PaymentMethod.BankTransfer => "Bank Transfer",
+        PaymentMethod.Card => "Card",
+        PaymentMethod.Other => "Other",
+        _ => method.ToString()
+    };
+
+    private static string FormatCurrency(decimal amount) => $"₦{amount:N2}";
+}

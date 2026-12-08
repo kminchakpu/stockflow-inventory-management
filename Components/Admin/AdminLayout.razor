@@ -3,14 +3,14 @@
 <div class="admin-shell">
     <aside class="admin-sidebar">
         <a href="/admin" class="admin-brand" aria-label="StockFlow Admin Dashboard">
-            <span class="admin-brand-mark">SF</span>
+            <span class="admin-brand-mark" aria-hidden="true">SF</span>
             <span class="admin-brand-name">Stock<span>Flow</span></span>
         </a>
         <div class="sidebar-section">
             <span class="sidebar-label">WORKSPACE</span>
-            <nav class="admin-navigation" aria-label="Admin navigation">
-                <NavLink href="/admin" class="admin-nav-link" Match="NavLinkMatch.All" ActiveClass="active">
-                    <span class="nav-icon">▦</span>
+            <nav class="admin-navigation" aria-label="Workspace navigation">
+                <NavLink href="/admin" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▦</span>
                     <span>Dashboard</span>
                 </NavLink>
             </nav>
@@ -18,16 +18,16 @@
         <div class="sidebar-section">
             <span class="sidebar-label">INVENTORY MANAGEMENT</span>
             <nav class="admin-navigation" aria-label="Inventory management">
-                <NavLink href="/admin/products" class="admin-nav-link" ActiveClass="active">
-                    <span class="nav-icon">▤</span>
+                <NavLink href="/admin/products" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▤</span>
                     <span>Products</span>
                 </NavLink>
-                <NavLink href="/admin/categories" class="admin-nav-link" ActiveClass="active">
-                    <span class="nav-icon">▧</span>
+                <NavLink href="/admin/categories" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▧</span>
                     <span>Categories</span>
                 </NavLink>
-                <NavLink href="/admin/inventory" class="admin-nav-link" ActiveClass="active">
-                    <span class="nav-icon">▥</span>
+                <NavLink href="/admin/inventory" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▥</span>
                     <span>Inventory</span>
                 </NavLink>
             </nav>
@@ -35,38 +35,37 @@
         <div class="sidebar-section">
             <span class="sidebar-label">BUSINESS MANAGEMENT</span>
             <nav class="admin-navigation" aria-label="Business management">
-                <span class="admin-nav-link disabled" aria-disabled="true">
-                    <NavLink href="/admin/employees" class="admin-nav-link" ActiveClass="active">
-                        <span class="nav-icon">♙</span>
-                        <span>Employees</span>
-                    </NavLink>
-                </span>
-                <span class="admin-nav-link disabled" aria-disabled="true">
-                    <NavLink href="/admin/customers" class="admin-nav-link" ActiveClass="active">
-                        <span class="nav-icon">♧</span>
-                        <span>Customers</span>
-                    </NavLink>
-                </span>
-                <NavLink href="/sales" class="admin-nav-link" ActiveClass="active">
-                    <span class="nav-icon">▣</span>
+                <NavLink href="/admin/employees" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">♙</span>
+                    <span>Employees</span>
+                </NavLink>
+                <NavLink href="/admin/customers" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">♧</span>
+                    <span>Customers</span>
+                </NavLink>
+                <NavLink href="/admin/orders" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▧</span>
+                    <span>Orders</span>
+                </NavLink>
+                <NavLink href="/admin/sales" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▣</span>
                     <span>Sales</span>
                 </NavLink>
-                <span class="admin-nav-link disabled" aria-disabled="true">
-                    <span class="nav-icon">▥</span>
+                <NavLink href="/admin/reports" class="admin-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">▥</span>
                     <span>Reports</span>
-                    <span class="coming-soon">Soon</span>
-                </span>
+                </NavLink>
             </nav>
         </div>
         <div class="sidebar-bottom">
             <div class="sidebar-status">
-                <span class="status-indicator"></span>
+                <span class="status-indicator" aria-hidden="true"></span>
                 <span>System workspace</span>
             </div>
             <form method="post" action="/account/logout">
                 <AntiforgeryToken />
-                <button type="submit" class="sidebar-signout">
-                    <span class="nav-icon">↪</span>
+                <button type="submit" class="sidebar-signout" aria-label="Sign out of StockFlow">
+                    <span class="nav-icon" aria-hidden="true">↪</span>
                     <span>Sign out</span>
                 </button>
             </form>
@@ -79,7 +78,7 @@
                 <h1>Admin Workspace</h1>
             </div>
             <div class="admin-profile">
-                <div class="profile-avatar">A</div>
+                <div class="profile-avatar" aria-hidden="true">A</div>
                 <div class="profile-details">
                     <strong>Administrator</strong>
                     <span>Admin account</span>

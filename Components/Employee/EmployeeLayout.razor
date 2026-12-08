@@ -1,0 +1,98 @@
+
+@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+
+<div class="employee-shell">
+    <aside class="employee-sidebar">
+        <a href="/dashboard" class="employee-brand" aria-label="StockFlow Employee Dashboard">
+            <span class="employee-brand-mark" aria-hidden="true">SF</span>
+            <span class="employee-brand-name">Stock<span>Flow</span></span>
+        </a>
+
+        <div class="employee-sidebar-section">
+            <span class="employee-sidebar-label">WORKSPACE</span>
+            <nav class="employee-navigation" aria-label="Workspace navigation">
+                <NavLink href="/dashboard" class="employee-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="employee-nav-icon" aria-hidden="true">▦</span>
+                    <span>Overview</span>
+                </NavLink>
+            </nav>
+        </div>
+
+        <div class="employee-sidebar-section">
+            <span class="employee-sidebar-label">OPERATIONS</span>
+            <nav class="employee-navigation" aria-label="Employee operations">
+                <NavLink href="/employee/products" class="employee-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="employee-nav-icon" aria-hidden="true">▤</span>
+                    <span>Products</span>
+                </NavLink>
+                <NavLink href="/employee/inventory" class="employee-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="employee-nav-icon" aria-hidden="true">▥</span>
+                    <span>Inventory</span>
+                </NavLink>
+                <NavLink href="/employee/orders" class="employee-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="employee-nav-icon" aria-hidden="true">▧</span>
+                    <span>Orders</span>
+                </NavLink>
+                <NavLink href="/employee/sales" class="employee-nav-link" ActiveClass="active" Match="NavLinkMatch.All">
+                    <span class="employee-nav-icon" aria-hidden="true">▣</span>
+                    <span>Sales</span>
+                </NavLink>
+            </nav>
+        </div>
+
+        <div class="employee-sidebar-bottom">
+            <div class="employee-sidebar-status">
+                <span class="employee-status-indicator" aria-hidden="true"></span>
+                <span>Employee workspace</span>
+            </div>
+            <form method="post" action="/account/logout">
+                <AntiforgeryToken />
+                <button type="submit" class="employee-signout" aria-label="Sign out of StockFlow">
+                    <span class="employee-nav-icon" aria-hidden="true">↪</span>
+                    <span>Sign out</span>
+                </button>
+            </form>
+        </div>
+    </aside>
+
+    <div class="employee-content">
+        <header class="employee-topbar">
+            <div class="employee-topbar-heading">
+                <span class="employee-topbar-eyebrow">STOCKFLOW OPERATIONS</span>
+                <h1>Employee Workspace</h1>
+            </div>
+            <AuthorizeView>
+                <Authorized Context="authState">
+                    <div class="employee-profile">
+                        <div class="employee-profile-avatar" aria-hidden="true">
+                            @GetInitial(authState.User.Identity?.Name)
+                        </div>
+                        <div class="employee-profile-details">
+                            <strong>@authState.User.Identity?.Name</strong>
+                            <span>@(authState.User.IsInRole("Admin") ? "Administrator" : "Employee account")</span>
+                        </div>
+                    </div>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+
+        <main class="employee-main">
+            @Body
+        </main>
+
+        <footer class="employee-footer">
+            <span>StockFlow Inventory Management</span>
+            <span>Employee Workspace</span>
+        </footer>
+    </div>
+</div>
+
+@code {
+    private static string GetInitial(string? name)
+    {
+        return string.IsNullOrWhiteSpace(name)
+            ? "E"
+            : name.Trim()[0].ToString().ToUpperInvariant();
+    }
+}

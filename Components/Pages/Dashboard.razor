@@ -1,6 +1,15 @@
+
 @page "/dashboard"
+@layout StockFlow.Components.Employee.EmployeeLayout
 @attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using StockFlow.Components.Services
+@using StockFlow.Models
 @inject NavigationManager Navigation
+@inject EmployeeDashboardService DashboardService
+@inject UserManager<ApplicationUser> UserManager
 
 <PageTitle>StockFlow | Dashboard</PageTitle>
 
@@ -11,34 +20,173 @@
         <p>This account is signed in, and it does not have an Admin or Employee role.</p>
     </section>
 }
+else if (isLoading)
+{
+    <div class="dashboard-page">
+        <div class="panel">
+            <p>Loading your dashboard...</p>
+        </div>
+    </div>
+}
+else if (dashboardData is null)
+{
+    <div class="dashboard-page">
+        <div class="panel">
+            <p>Dashboard information is currently unavailable.</p>
+        </div>
+    </div>
+}
 else
 {
-    <p class="page-loading">Opening your workspace...</p>
+    <div class="dashboard-page">
+        <div class="page-intro">
+            <div>
+                <span class="eyebrow">Employee workspace</span>
+                <h1>Welcome, @displayName</h1>
+                <p>Here is an overview of your operational activities.</p>
+            </div>
+        </div>
+
+        <div class="stats-grid dashboard-stats">
+            <article class="stat-card accent-blue">
+                <span class="stat-label">Active products</span>
+                <strong>@dashboardData.Summary.ActiveProducts.ToString("N0")</strong>
+                <small>Products available for operations</small>
+            </article>
+            <article class="stat-card accent-orange">
+                <span class="stat-label">Low-stock products</span>
+                <strong>@dashboardData.Summary.LowStockProducts.ToString("N0")</strong>
+                <small>Products at or below minimum stock</small>
+            </article>
+            <article class="stat-card accent-purple">
+                <span class="stat-label">Pending orders</span>
+                <strong>@dashboardData.Summary.PendingOrders.ToString("N0")</strong>
+                <small>Orders awaiting confirmation</small>
+            </article>
+            <article class="stat-card accent-green">
+                <span class="stat-label">Units in stock</span>
+                <strong>@dashboardData.Summary.TotalUnitsInStock.ToString("N0")</strong>
+                <small>Total units across active products</small>
+            </article>
+        </div>
+
+        <div class="content-grid">
+            <section class="panel large-panel">
+                <div class="panel-header">
+                    <h3>Recent orders</h3>
+                    <span class="pill neutral">@dashboardData.RecentOrders.Count records</span>
+                </div>
+                @if (dashboardData.RecentOrders.Count == 0)
+                {
+                    <p>No orders have been recorded yet.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Order number</th>
+                                    <th>Created by</th>
+                                    <th>Items</th>
+                                    <th>Date</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var order in dashboardData.RecentOrders)
+                                {
+                                    <tr @key="order.Id">
+                                        <td><strong>@order.OrderNumber</strong></td>
+                                        <td>@order.CreatedByName</td>
+                                        <td>@order.ItemCount</td>
+                                        <td>@order.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                        <td>
+                                            <span class="pill neutral">@order.Status</span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+
+            <section class="panel">
+                <div class="panel-header">
+                    <h3>Low-stock alerts</h3>
+                    <span class="pill warning">@dashboardData.LowStockProducts.Count items</span>
+                </div>
+                @if (dashboardData.LowStockProducts.Count == 0)
+                {
+                    <p>No low-stock products at the moment.</p>
+                }
+                else
+                {
+                    <ul class="list-items">
+                        @foreach (var product in dashboardData.LowStockProducts)
+                        {
+                            <li @key="product.ProductId">
+                                <div>
+                                    <strong>@product.ProductName</strong>
+                                    <small>@product.SKU · @product.CategoryName</small>
+                                </div>
+                                <strong>@product.QuantityInStock / @product.MinimumStockLevel</strong>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    </div>
 }
 
 @code {
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
+    private EmployeeDashboardData? dashboardData;
+    private string displayName = "Employee";
+    private bool isLoading = true;
     private bool _hasNoWorkspace;
 
     protected override async Task OnInitializedAsync()
     {
-        if (AuthenticationState is null)
+        try
         {
-            Navigation.NavigateTo("/login", forceLoad: true);
-            return;
+            if (AuthenticationState is null)
+            {
+                Navigation.NavigateTo("/login", forceLoad: true);
+                return;
+            }
+
+            var state = await AuthenticationState;
+            var destination = StockFlowAuthorization.HomeFor(state.User);
+
+            if (!string.Equals(destination, "/dashboard", StringComparison.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo(destination, replace: true);
+                return;
+            }
+
+            if (!state.User.IsInRole("Employee"))
+            {
+                _hasNoWorkspace = true;
+                return;
+            }
+
+            var applicationUser = await UserManager.GetUserAsync(state.User);
+            var firstName = applicationUser?.FirstName?.Trim();
+
+            displayName = string.IsNullOrWhiteSpace(firstName)
+                ? state.User.Identity?.Name ?? "Employee"
+                : firstName;
+
+            dashboardData = await DashboardService.GetDashboardAsync(state.User);
         }
-
-        var state = await AuthenticationState;
-        var destination = StockFlowAuthorization.HomeFor(state.User);
-
-        if (!string.Equals(destination, "/dashboard", StringComparison.OrdinalIgnoreCase))
+        finally
         {
-            Navigation.NavigateTo(destination, replace: true);
-            return;
+            isLoading = false;
         }
-
-        _hasNoWorkspace = true;
     }
 }

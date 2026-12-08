@@ -1,0 +1,209 @@
+
+.sales-status-badge.completed {
+    background: #e8f5ec;
+    color: #287348;
+}
+.sales-status-badge.voided {
+    background: #fff0f0;
+    color: #a33b3b;
+}
+.sales-void-section {
+    padding: 19px;
+    border: 1px solid #f0dede;
+    border-radius: 9px;
+    background: #fffafa;
+}
+.sales-void-intro {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+.sales-void-intro h4,
+.sales-void-confirmation h4,
+.sales-void-audit h4 {
+    margin: 0 0 6px;
+    color: #294438;
+    font-size: 13px;
+    font-weight: 800;
+}
+.sales-void-intro p,
+.sales-void-confirmation > div:first-child p {
+    margin: 0;
+    color: #8a9890;
+    font-size: 11px;
+    line-height: 1.6;
+}
+.sales-void-button,
+.sales-confirm-void-button,
+.sales-cancel-void-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 8px 15px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 750;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+.sales-void-button,
+.sales-confirm-void-button {
+    border: 1px solid #a33b3b;
+    background: #a33b3b;
+    color: #fff;
+}
+.sales-void-button:hover,
+.sales-confirm-void-button:hover {
+    border-color: #842d2d;
+    background: #842d2d;
+}
+.sales-cancel-void-button {
+    border: 1px solid #dfe7e1;
+    background: #fff;
+    color: #52675b;
+}
+.sales-cancel-void-button:hover {
+    border-color: #b8c9bd;
+    background: #f3f8f4;
+}
+.sales-void-confirmation {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.sales-void-warning {
+    padding: 13px 15px;
+    border: 1px solid #f0dfb8;
+    border-radius: 7px;
+    background: #fff8e9;
+    color: #85621e;
+    font-size: 11px;
+    line-height: 1.7;
+}
+.sales-void-warning strong {
+    font-weight: 800;
+}
+.sales-void-textarea {
+    min-height: 100px;
+    resize: vertical;
+}
+.sales-character-count {
+    align-self: flex-end;
+    color: #98a49c;
+    font-size: 10px;
+}
+.sales-required {
+    color: #a33b3b;
+}
+.sales-void-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 14px;
+    border-top: 1px solid #f0e5e5;
+}
+.sales-void-button:focus-visible,
+.sales-confirm-void-button:focus-visible,
+.sales-cancel-void-button:focus-visible {
+    outline: 3px solid rgba(163,59,59,0.25);
+    outline-offset: 2px;
+}
+.sales-void-button:disabled,
+.sales-confirm-void-button:disabled,
+.sales-cancel-void-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.sales-void-audit {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 19px;
+    border: 1px solid #efdada;
+    border-radius: 9px;
+    background: #fffafa;
+}
+.sales-void-audit-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+}
+.sales-void-audit-heading h4 {
+    margin: 0;
+}
+.sales-void-audit-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+.sales-void-audit-grid > div,
+.sales-void-reason {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+.sales-void-audit-grid span,
+.sales-void-reason > span {
+    color: #8a9890;
+    font-size: 10px;
+}
+.sales-void-audit-grid strong {
+    color: #294438;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+.sales-void-reason {
+    padding-top: 14px;
+    border-top: 1px solid #f0e5e5;
+}
+.sales-void-reason p {
+    margin: 0;
+    color: #52675b;
+    font-size: 12px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+.sales-void-audit-note {
+    margin: 0;
+    padding-top: 13px;
+    border-top: 1px solid #f0e5e5;
+    color: #8a7460;
+    font-size: 10px;
+    line-height: 1.7;
+}
+@media (max-width: 700px) {
+    .sales-void-intro {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .sales-void-button {
+        width: 100%;
+    }
+    .sales-void-actions {
+        flex-direction: column-reverse;
+    }
+    .sales-void-actions button {
+        width: 100%;
+    }
+}
+@media (max-width: 450px) {
+    .sales-void-section,
+    .sales-void-audit {
+        padding: 15px;
+    }
+    .sales-void-audit-grid {
+        grid-template-columns: 1fr;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sales-void-button,
+    .sales-confirm-void-button,
+    .sales-cancel-void-button {
+        transition: none;
+    }
+}

@@ -1,3 +1,4 @@
+
 @if (!string.IsNullOrWhiteSpace(ErrorMessage))
 {
     <div class="report-alert" role="alert">@ErrorMessage</div>
@@ -175,12 +176,8 @@ else if (Report is not null)
             yield return ("low-stock", "Low stock", "Every active product at or below its minimum.");
             yield return ("sales", "Sales", "Every completed sale.");
             yield return ("sale-items", "Sale items", "Every product line on a completed sale.");
-
-            if (Report?.EmployeeCount is not null)
-            {
-                yield return ("customers", "Customers", "Every customer record.");
-                yield return ("employees", "Employees", "Employee accounts, without passwords.");
-            }
+            yield return ("customers", "Customers", "Every customer record.");
+            yield return ("employees", "Employees", "Employee accounts, without passwords.");
         }
     }
 }

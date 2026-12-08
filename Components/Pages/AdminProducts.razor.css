@@ -47,6 +47,7 @@
     border: 1px solid #286b50;
     background: #286b50;
     color: #fff;
+    width: 200px;
 }
 .primary-button:hover {
     background: #1d573f;

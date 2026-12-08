@@ -1,11 +1,12 @@
+
 @page "/reports"
-@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@attribute [Authorize(Policy = StockFlowAuthorization.AdminPolicy)]
 @inject ReportService ReportService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>StockFlow | Reports</PageTitle>
 
-<BusinessReportView Report="_report" ErrorMessage="_errorMessage" IsLoading="_isLoading" />
+<BusinessReportView Report="_report" ErrorMessage="@_errorMessage" IsLoading="_isLoading" />
 
 @code {
     private BusinessReport? _report;
@@ -18,6 +19,7 @@
         {
             var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
             _report = await ReportService.GetAsync(state.User);
+
             if (_report is null)
                 _errorMessage = "The report could not be loaded.";
         }

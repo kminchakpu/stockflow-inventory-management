@@ -1,0 +1,159 @@
+@page "/employee/products"
+@layout StockFlow.Components.Employee.EmployeeLayout
+@attribute [Authorize(Policy = StockFlowAuthorization.EmployeePolicy)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using StockFlow.Components.Services
+@inject ProductService ProductService
+
+<PageTitle>StockFlow | Products</PageTitle>
+
+<div class="dashboard-page employee-products-page">
+    <div class="page-intro">
+        <div>
+            <span class="eyebrow">Operations</span>
+            <h1>Products</h1>
+            <p>Browse products and check their current stock levels.</p>
+        </div>
+    </div>
+
+    <section class="panel">
+        <div class="panel-header">
+            <div>
+                <h3>Product catalogue</h3>
+                <p>Search by product name, SKU, or category.</p>
+            </div>
+            <span class="pill neutral">@products.Count products</span>
+        </div>
+
+        <form class="employee-product-search" @onsubmit="SearchProductsAsync" @onsubmit:preventDefault>
+            <input type="search"
+                   @bind="searchTerm"
+                   placeholder="Search products, SKU, or category..."
+                   aria-label="Search products" />
+            <button type="submit" disabled="@isLoading">Search</button>
+            <button type="button" class="clear-search" @onclick="ClearSearchAsync">Clear</button>
+        </form>
+
+        @if (isLoading)
+        {
+            <div class="empty-state">
+                <p>Loading products...</p>
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="empty-state">
+                <p>@errorMessage</p>
+            </div>
+        }
+        else if (products.Count == 0)
+        {
+            <div class="empty-state">
+                <p>No products were found.</p>
+                <span>Try a different search term.</span>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>SKU</th>
+                            <th>Category</th>
+                            <th>Selling price</th>
+                            <th>In stock</th>
+                            <th>Stock status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var product in products)
+                        {
+                            <tr @key="product.Id">
+                                <td>
+                                    <strong>@product.Name</strong>
+                                </td>
+                                <td>@product.SKU</td>
+                                <td>@product.CategoryName</td>
+                                <td>@product.SellingPrice.ToString("N2")</td>
+                                <td>
+                                    <strong>@product.QuantityInStock.ToString("N0")</strong>
+                                    <small>Minimum: @product.MinimumStockLevel.ToString("N0")</small>
+                                </td>
+                                <td>
+                                    @if (product.IsLowStock)
+                                    {
+                                        <span class="pill warning">Low stock</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="pill success">In stock</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private List<EmployeeProductListItem> products = [];
+    private string searchTerm = string.Empty;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProductsAsync();
+    }
+
+    private async Task SearchProductsAsync()
+    {
+        await LoadProductsAsync();
+    }
+
+    private async Task ClearSearchAsync()
+    {
+        searchTerm = string.Empty;
+        await LoadProductsAsync();
+    }
+
+    private async Task LoadProductsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            if (AuthenticationState is null)
+            {
+                errorMessage = "Your authentication information is unavailable.";
+                return;
+            }
+
+            var state = await AuthenticationState;
+
+            var result = await ProductService.ListForEmployeeAsync(
+                state.User,
+                searchTerm);
+
+            products = result.ToList();
+        }
+        catch
+        {
+            errorMessage = "Unable to load products. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

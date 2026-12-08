@@ -11,7 +11,7 @@ namespace StockFlow.Components.Services;
 // Quantity only. The unit price is read from the product catalog when the sale is saved.
 public sealed record SaleLineInput(int ProductId, int Quantity);
 
-public sealed record SaleListItem(
+public sealed record DirectSaleListItem(
     int Id,
     string SaleNumber,
     string CustomerName,
@@ -38,10 +38,10 @@ public sealed record SaleDetail(
     decimal TotalAmount,
     IReadOnlyList<SaleLineDetail> Lines);
 
-public sealed record SaleActionResult(bool Succeeded, string Code, string Detail, int? SaleId = null)
+public sealed record DirectSaleActionResult(bool Succeeded, string Code, string Detail, int? SaleId = null)
 {
-    public static SaleActionResult Ok(string code, int saleId) => new(true, code, string.Empty, saleId);
-    public static SaleActionResult Fail(string code, string detail) => new(false, code, detail);
+    public static DirectSaleActionResult Ok(string code, int saleId) => new(true, code, string.Empty, saleId);
+    public static DirectSaleActionResult Fail(string code, string detail) => new(false, code, detail);
 }
 
 public sealed class SaleService
@@ -61,7 +61,7 @@ public sealed class SaleService
         _authorization = authorization;
     }
 
-    public async Task<IReadOnlyList<SaleListItem>> ListAsync(ClaimsPrincipal actor, string? search = null)
+    public async Task<IReadOnlyList<DirectSaleListItem>> ListAsync(ClaimsPrincipal actor, string? search = null)
     {
         if (!await IsEmployeeOrAdminAsync(actor))
             return [];
@@ -91,7 +91,7 @@ public sealed class SaleService
             .Include(sale => sale.Items)
             .ToListAsync();
 
-        return sales.Select(sale => new SaleListItem(
+        return sales.Select(sale => new DirectSaleListItem(
             sale.Id,
             sale.SaleNumber,
             DisplayCustomer(sale.CustomerName),
@@ -137,38 +137,38 @@ public sealed class SaleService
             lines);
     }
 
-    public async Task<SaleActionResult> CreateAsync(
+    public async Task<DirectSaleActionResult> CreateAsync(
         ClaimsPrincipal actor,
         int customerId,
         IReadOnlyList<SaleLineInput> lines)
     {
         if (!await IsEmployeeOrAdminAsync(actor))
-            return SaleActionResult.Fail(Forbidden, "You are not authorized to create a sale.");
+            return DirectSaleActionResult.Fail(Forbidden, "You are not authorized to create a sale.");
 
         if (!SaleStock.TryCombine(lines, out var merged, out var lineError))
-            return SaleActionResult.Fail(Validation, lineError!);
+            return DirectSaleActionResult.Fail(Validation, lineError!);
 
         if (customerId <= 0)
-            return SaleActionResult.Fail(Validation, "Select a customer.");
+            return DirectSaleActionResult.Fail(Validation, "Select a customer.");
 
         var userId = actor.FindFirstValue(ClaimTypes.NameIdentifier);
 
         if (string.IsNullOrWhiteSpace(userId))
-            return SaleActionResult.Fail(Forbidden, "Your account could not be identified.");
+            return DirectSaleActionResult.Fail(Forbidden, "Your account could not be identified.");
 
         var employee = await _db.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(user => user.Id == userId);
 
         if (employee is null || !employee.IsActive)
-            return SaleActionResult.Fail(Forbidden, "Your account cannot process sales.");
+            return DirectSaleActionResult.Fail(Forbidden, "Your account cannot process sales.");
 
         var customer = await _db.Customers
             .AsNoTracking()
             .FirstOrDefaultAsync(item => item.Id == customerId && item.IsActive);
 
         if (customer is null)
-            return SaleActionResult.Fail(Validation, "Select an active customer.");
+            return DirectSaleActionResult.Fail(Validation, "Select an active customer.");
 
         var productIds = merged.Select(line => line.ProductId).OrderBy(id => id).ToArray();
 
@@ -194,10 +194,10 @@ public sealed class SaleService
                 .ToListAsync();
 
             if (products.Count != productIds.Length)
-                return SaleActionResult.Fail(Validation, "One or more selected products could not be found.");
+                return DirectSaleActionResult.Fail(Validation, "One or more selected products could not be found.");
 
             if (products.Any(product => !product.IsActive))
-                return SaleActionResult.Fail(Validation, "One or more selected products are no longer available.");
+                return DirectSaleActionResult.Fail(Validation, "One or more selected products are no longer available.");
 
             var productsById = products.ToDictionary(product => product.Id);
             var stockError = SaleStock.Validate(merged
@@ -209,7 +209,7 @@ public sealed class SaleService
                 .ToList());
 
             if (stockError is not null)
-                return SaleActionResult.Fail(InsufficientStock, stockError);
+                return DirectSaleActionResult.Fail(InsufficientStock, stockError);
 
             var saleItems = new List<SaleItem>(merged.Count);
             var lineTotals = new List<decimal>(merged.Count);
@@ -227,7 +227,7 @@ public sealed class SaleService
                 }
                 catch (ArgumentOutOfRangeException)
                 {
-                    return SaleActionResult.Fail(
+                    return DirectSaleActionResult.Fail(
                         Validation,
                         $"Enter a valid quantity for {product.Name}.");
                 }
@@ -256,7 +256,7 @@ public sealed class SaleService
             }
             catch (ArgumentOutOfRangeException)
             {
-                return SaleActionResult.Fail(Validation, "The sale total could not be calculated.");
+                return DirectSaleActionResult.Fail(Validation, "The sale total could not be calculated.");
             }
 
             var employeeName = $"{employee.FirstName} {employee.LastName}".Trim();
@@ -306,13 +306,13 @@ public sealed class SaleService
             await _db.SaveChangesAsync();
             await dbTransaction.CommitAsync();
 
-            return SaleActionResult.Ok(Created, sale.Id);
+            return DirectSaleActionResult.Ok(Created, sale.Id);
         }
         catch (DbUpdateException)
         {
             await dbTransaction.RollbackAsync();
             _db.ChangeTracker.Clear();
-            return SaleActionResult.Fail(Validation, "The sale could not be saved. Try again.");
+            return DirectSaleActionResult.Fail(Validation, "The sale could not be saved. Try again.");
         }
     }
 

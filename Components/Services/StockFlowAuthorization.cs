@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using StockFlow.Constants;
@@ -13,6 +14,7 @@ public static class StockFlowAuthorization
     {
         options.AddPolicy(AdminPolicy, policy =>
             policy.RequireRole(Roles.Admin));
+
         options.AddPolicy(EmployeePolicy, policy =>
             policy.RequireRole(Roles.Admin, Roles.Employee));
     }
@@ -21,8 +23,10 @@ public static class StockFlowAuthorization
     {
         if (user.IsInRole(Roles.Admin))
             return "/admin";
+
         if (user.IsInRole(Roles.Employee))
-            return "/employee-access";
+            return "/dashboard";
+
         return "/dashboard";
     }
 
@@ -30,8 +34,10 @@ public static class StockFlowAuthorization
     {
         if (roles.Contains(Roles.Admin))
             return "/admin";
+
         if (roles.Contains(Roles.Employee))
-            return "/employee-access";
+            return "/dashboard";
+
         return "/dashboard";
     }
 }

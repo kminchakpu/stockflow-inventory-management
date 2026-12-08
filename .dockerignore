@@ -1,0 +1,20 @@
+
+**/bin/
+**/obj/
+**/TestResults/
+**/.vs/
+.git/
+.gitignore
+.vscode/
+StockFlow.Tests/
+appsettings.Local.json
+appsettings.Development.json
+test-results.txt
+*.user
+*.suo
+*.db
+.env
+.env.*
+
+# Temporary backup files
+*.bak
