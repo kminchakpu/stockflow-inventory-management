@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -14,13 +15,23 @@ public enum ReportExportStatus
     NotFound
 }
 
-public sealed record ReportDownload(byte[] Content, string ContentType, string FileName);
+public sealed record ReportDownload(
+    byte[] Content,
+    string ContentType,
+    string FileName);
 
-public sealed record ReportExportResult(ReportExportStatus Status, ReportDownload? Download)
+public sealed record ReportExportResult(
+    ReportExportStatus Status,
+    ReportDownload? Download)
 {
-    public static ReportExportResult Ok(ReportDownload download) => new(ReportExportStatus.Ok, download);
-    public static ReportExportResult Forbidden() => new(ReportExportStatus.Forbidden, null);
-    public static ReportExportResult NotFound() => new(ReportExportStatus.NotFound, null);
+    public static ReportExportResult Ok(ReportDownload download) =>
+        new(ReportExportStatus.Ok, download);
+
+    public static ReportExportResult Forbidden() =>
+        new(ReportExportStatus.Forbidden, null);
+
+    public static ReportExportResult NotFound() =>
+        new(ReportExportStatus.NotFound, null);
 }
 
 public sealed partial class ReportService
@@ -30,17 +41,26 @@ public sealed partial class ReportService
         string reportName,
         string? format)
     {
-        if (!await IsEmployeeOrAdminAsync(actor))
+        if (!await IsAdminAsync(actor))
             return ReportExportResult.Forbidden();
 
-        var kind = string.IsNullOrWhiteSpace(format) ? "csv" : format.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(reportName))
+            return ReportExportResult.NotFound();
+
+        var kind = string.IsNullOrWhiteSpace(format)
+            ? "csv"
+            : format.Trim().ToLowerInvariant();
+
         if (kind is not ("csv" or "xlsx" or "pdf"))
             return ReportExportResult.NotFound();
 
-        var isAdmin = await IsAdminAsync(actor);
         var key = reportName.Trim().ToLowerInvariant();
-        var stamp = DateTime.UtcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var sheets = await SheetsAsync(actor, isAdmin, key, stamp);
+        var stamp = DateTime.UtcNow.ToString(
+            "yyyyMMdd",
+            CultureInfo.InvariantCulture);
+
+        var sheets = await SheetsAsync(actor, key, stamp);
+
         if (sheets is null)
             return ReportExportResult.NotFound();
 
@@ -48,7 +68,10 @@ public sealed partial class ReportService
             return ReportExportResult.Forbidden();
 
         var tables = sheets
-            .Select(sheet => (sheet.Title, Rows: (IReadOnlyList<string[]>)sheet.Lines.Select(ParseCsvLine).ToArray()))
+            .Select(sheet => (
+                sheet.Title,
+                Rows: (IReadOnlyList<string[]>)
+                    sheet.Lines.Select(ParseCsvLine).ToArray()))
             .ToList();
 
         if (kind == "xlsx")
@@ -56,10 +79,12 @@ public sealed partial class ReportService
             var name = sheets.Count == 1
                 ? $"{sheets[0].FileBase}.xlsx"
                 : $"stockflow-reports-{stamp}.xlsx";
-            return ReportExportResult.Ok(new ReportDownload(
-                SpreadsheetFile.Create(tables),
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                name));
+
+            return ReportExportResult.Ok(
+                new ReportDownload(
+                    SpreadsheetFile.Create(tables),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    name));
         }
 
         if (kind == "pdf")
@@ -67,52 +92,80 @@ public sealed partial class ReportService
             var name = sheets.Count == 1
                 ? $"{sheets[0].FileBase}.pdf"
                 : $"stockflow-reports-{stamp}.pdf";
-            return ReportExportResult.Ok(new ReportDownload(
-                PdfFile.Create("StockFlow reports", tables),
-                "application/pdf",
-                name));
+
+            return ReportExportResult.Ok(
+                new ReportDownload(
+                    PdfFile.Create("StockFlow reports", tables),
+                    "application/pdf",
+                    name));
         }
 
         if (sheets.Count == 1)
-            return ReportExportResult.Ok(CsvFile($"{sheets[0].FileBase}.csv", sheets[0].Lines));
+        {
+            return ReportExportResult.Ok(
+                CsvFile(
+                    $"{sheets[0].FileBase}.csv",
+                    sheets[0].Lines));
+        }
 
         var files = sheets
-            .Select(sheet => ($"{sheet.FileBase}.csv", CsvBytes(sheet.Lines)))
+            .Select(sheet => (
+                $"{sheet.FileBase}.csv",
+                CsvBytes(sheet.Lines)))
             .ToList();
-        return ReportExportResult.Ok(new ReportDownload(
-            Zip(files),
-            "application/zip",
-            $"stockflow-reports-{stamp}.zip"));
+
+        return ReportExportResult.Ok(
+            new ReportDownload(
+                Zip(files),
+                "application/zip",
+                $"stockflow-reports-{stamp}.zip"));
     }
 
     private async Task<List<ReportSheet>?> SheetsAsync(
         System.Security.Claims.ClaimsPrincipal actor,
-        bool isAdmin,
         string key,
         string stamp)
     {
         if (key == "all")
         {
-            var sheets = new List<ReportSheet>
+            return new List<ReportSheet>
             {
-                new("Summary", $"stockflow-summary-{stamp}", await SummaryRowsAsync(actor)),
-                new("Inventory", $"stockflow-inventory-{stamp}", await InventoryRowsAsync()),
-                new("Low stock", $"stockflow-low-stock-{stamp}", await LowStockRowsAsync()),
-                new("Sales", $"stockflow-sales-{stamp}", await SalesRowsAsync()),
-                new("Sale items", $"stockflow-sale-items-{stamp}", await SaleItemRowsAsync())
+                new(
+                    "Summary",
+                    $"stockflow-summary-{stamp}",
+                    await SummaryRowsAsync(actor)),
+
+                new(
+                    "Inventory",
+                    $"stockflow-inventory-{stamp}",
+                    await InventoryRowsAsync()),
+
+                new(
+                    "Low stock",
+                    $"stockflow-low-stock-{stamp}",
+                    await LowStockRowsAsync()),
+
+                new(
+                    "Sales",
+                    $"stockflow-sales-{stamp}",
+                    await SalesRowsAsync()),
+
+                new(
+                    "Sale items",
+                    $"stockflow-sale-items-{stamp}",
+                    await SaleItemRowsAsync()),
+
+                new(
+                    "Customers",
+                    $"stockflow-customers-{stamp}",
+                    await CustomerRowsAsync()),
+
+                new(
+                    "Employees",
+                    $"stockflow-employees-{stamp}",
+                    await EmployeeRowsAsync())
             };
-
-            if (isAdmin)
-            {
-                sheets.Add(new("Customers", $"stockflow-customers-{stamp}", await CustomerRowsAsync()));
-                sheets.Add(new("Employees", $"stockflow-employees-{stamp}", await EmployeeRowsAsync()));
-            }
-
-            return sheets;
         }
-
-        if (IsAdminReport(key) && !isAdmin)
-            return [];
 
         IReadOnlyList<string>? lines = key switch
         {
@@ -140,18 +193,33 @@ public sealed partial class ReportService
             "employees" => "Employees",
             _ => "Report"
         };
-        var baseName = key == "low-stock" ? "low-stock" : key == "sale-items" ? "sale-items" : key;
-        return [new ReportSheet(title, $"stockflow-{baseName}-{stamp}", lines)];
+
+        var baseName = key switch
+        {
+            "low-stock" => "low-stock",
+            "sale-items" => "sale-items",
+            _ => key
+        };
+
+        return
+        [
+            new ReportSheet(
+                title,
+                $"stockflow-{baseName}-{stamp}",
+                lines)
+        ];
     }
 
-    private sealed record ReportSheet(string Title, string FileBase, IReadOnlyList<string> Lines);
+    private sealed record ReportSheet(
+        string Title,
+        string FileBase,
+        IReadOnlyList<string> Lines);
 
-    private static bool IsAdminReport(string key) =>
-        key is "customers" or "employees";
-
-    private async Task<IReadOnlyList<string>> SummaryRowsAsync(System.Security.Claims.ClaimsPrincipal actor)
+    private async Task<IReadOnlyList<string>> SummaryRowsAsync(
+        System.Security.Claims.ClaimsPrincipal actor)
     {
         var report = await GetAsync(actor);
+
         if (report is null)
             return [];
 
@@ -171,7 +239,12 @@ public sealed partial class ReportService
         };
 
         if (report.EmployeeCount is int employees)
-            rows.Add(Row("Employee accounts", employees.ToString(CultureInfo.InvariantCulture)));
+        {
+            rows.Add(
+                Row(
+                    "Employee accounts",
+                    employees.ToString(CultureInfo.InvariantCulture)));
+        }
 
         return rows;
     }
@@ -196,8 +269,18 @@ public sealed partial class ReportService
 
         var rows = new List<string>
         {
-            Row("Product", "SKU", "Category", "On hand", "Minimum", "Cost price", "Selling price", "Active", "Low stock")
+            Row(
+                "Product",
+                "SKU",
+                "Category",
+                "On hand",
+                "Minimum",
+                "Cost price",
+                "Selling price",
+                "Active",
+                "Low stock")
         };
+
         rows.AddRange(products.Select(product => Row(
             product.Name,
             product.SKU,
@@ -207,7 +290,11 @@ public sealed partial class ReportService
             Money(product.CostPrice),
             Money(product.SellingPrice),
             product.IsActive ? "Yes" : "No",
-            product.IsActive && product.QuantityInStock <= product.MinimumStockLevel ? "Yes" : "No")));
+            product.IsActive &&
+            product.QuantityInStock <= product.MinimumStockLevel
+                ? "Yes"
+                : "No")));
+
         return rows;
     }
 
@@ -215,7 +302,9 @@ public sealed partial class ReportService
     {
         var products = await _db.Products
             .AsNoTracking()
-            .Where(product => product.IsActive && product.QuantityInStock <= product.MinimumStockLevel)
+            .Where(product =>
+                product.IsActive &&
+                product.QuantityInStock <= product.MinimumStockLevel)
             .OrderBy(product => product.QuantityInStock)
             .ThenBy(product => product.Name)
             .Select(product => new
@@ -231,8 +320,15 @@ public sealed partial class ReportService
 
         var rows = new List<string>
         {
-            Row("Product", "SKU", "Category", "On hand", "Minimum", "Selling price")
+            Row(
+                "Product",
+                "SKU",
+                "Category",
+                "On hand",
+                "Minimum",
+                "Selling price")
         };
+
         rows.AddRange(products.Select(product => Row(
             product.Name,
             product.SKU,
@@ -240,6 +336,7 @@ public sealed partial class ReportService
             product.QuantityInStock.ToString(CultureInfo.InvariantCulture),
             product.MinimumStockLevel.ToString(CultureInfo.InvariantCulture),
             Money(product.SellingPrice))));
+
         return rows;
     }
 
@@ -268,12 +365,26 @@ public sealed partial class ReportService
 
         var rows = new List<string>
         {
-            Row("Sale id", "Sale number", "Customer", "Phone", "Employee", "Sold at (UTC)", "Items", "Subtotal", "Discount", "Total", "Payment")
+            Row(
+                "Sale id",
+                "Sale number",
+                "Customer",
+                "Phone",
+                "Employee",
+                "Sold at (UTC)",
+                "Items",
+                "Subtotal",
+                "Discount",
+                "Total",
+                "Payment")
         };
+
         rows.AddRange(sales.Select(sale => Row(
             sale.Id.ToString(CultureInfo.InvariantCulture),
             sale.SaleNumber,
-            string.IsNullOrWhiteSpace(sale.CustomerName) ? "Customer" : sale.CustomerName,
+            string.IsNullOrWhiteSpace(sale.CustomerName)
+                ? "Customer"
+                : sale.CustomerName,
             sale.CustomerPhone,
             sale.ProcessedByName,
             When(sale.CreatedAt),
@@ -282,6 +393,7 @@ public sealed partial class ReportService
             Money(sale.DiscountAmount),
             Money(sale.TotalAmount),
             sale.PaymentStatus.ToString())));
+
         return rows;
     }
 
@@ -308,17 +420,29 @@ public sealed partial class ReportService
 
         var rows = new List<string>
         {
-            Row("Sale number", "Sold at (UTC)", "Customer", "Product", "SKU", "Quantity", "Unit price", "Line total")
+            Row(
+                "Sale number",
+                "Sold at (UTC)",
+                "Customer",
+                "Product",
+                "SKU",
+                "Quantity",
+                "Unit price",
+                "Line total")
         };
+
         rows.AddRange(items.Select(item => Row(
             item.SaleNumber,
             When(item.CreatedAt),
-            string.IsNullOrWhiteSpace(item.CustomerName) ? "Customer" : item.CustomerName,
+            string.IsNullOrWhiteSpace(item.CustomerName)
+                ? "Customer"
+                : item.CustomerName,
             item.ProductName,
             item.SKU,
             item.Quantity.ToString(CultureInfo.InvariantCulture),
             Money(item.UnitPrice),
             Money(item.LineTotal))));
+
         return rows;
     }
 
@@ -332,8 +456,18 @@ public sealed partial class ReportService
 
         var rows = new List<string>
         {
-            Row("First name", "Last name", "Email", "Phone", "Company", "Address", "Notes", "Active", "Created at (UTC)")
+            Row(
+                "First name",
+                "Last name",
+                "Email",
+                "Phone",
+                "Company",
+                "Address",
+                "Notes",
+                "Active",
+                "Created at (UTC)")
         };
+
         rows.AddRange(customers.Select(customer => Row(
             customer.FirstName,
             customer.LastName,
@@ -344,22 +478,38 @@ public sealed partial class ReportService
             customer.Notes,
             customer.IsActive ? "Yes" : "No",
             When(customer.CreatedAt))));
+
         return rows;
     }
 
     private async Task<IReadOnlyList<string>> EmployeeRowsAsync()
     {
         var employees = await _users.GetUsersInRoleAsync(Roles.Employee);
-        var rows = new List<string> { Row("First name", "Last name", "Email", "Active") };
+
+        var rows = new List<string>
+        {
+            Row("First name", "Last name", "Email", "Active")
+        };
+
         rows.AddRange(employees
             .OrderBy(user => user.LastName)
             .ThenBy(user => user.FirstName)
-            .Select(user => Row(user.FirstName, user.LastName, user.Email, user.IsActive ? "Yes" : "No")));
+            .Select(user => Row(
+                user.FirstName,
+                user.LastName,
+                user.Email,
+                user.IsActive ? "Yes" : "No")));
+
         return rows;
     }
 
-    private static ReportDownload CsvFile(string name, IReadOnlyList<string> rows) =>
-        new(CsvBytes(rows), "text/csv; charset=utf-8", name);
+    private static ReportDownload CsvFile(
+        string name,
+        IReadOnlyList<string> rows) =>
+        new(
+            CsvBytes(rows),
+            "text/csv; charset=utf-8",
+            name);
 
     private static byte[] CsvBytes(IReadOnlyList<string> rows)
     {
@@ -367,19 +517,29 @@ public sealed partial class ReportService
         var body = Encoding.UTF8.GetBytes(text);
         var preamble = Encoding.UTF8.GetPreamble();
         var bytes = new byte[preamble.Length + body.Length];
-        Buffer.BlockCopy(preamble, 0, bytes, 0, preamble.Length);
+
         Buffer.BlockCopy(body, 0, bytes, preamble.Length, body.Length);
+        Buffer.BlockCopy(preamble, 0, bytes, 0, preamble.Length);
+
         return bytes;
     }
 
-    private static byte[] Zip(IReadOnlyList<(string Name, byte[] Bytes)> files)
+    private static byte[] Zip(
+        IReadOnlyList<(string Name, byte[] Bytes)> files)
     {
         using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+
+        using (var archive = new ZipArchive(
+            stream,
+            ZipArchiveMode.Create,
+            leaveOpen: true))
         {
             foreach (var (name, bytes) in files)
             {
-                var entry = archive.CreateEntry(name, CompressionLevel.Fastest);
+                var entry = archive.CreateEntry(
+                    name,
+                    CompressionLevel.Fastest);
+
                 using var entryStream = entry.Open();
                 entryStream.Write(bytes);
             }
@@ -397,6 +557,7 @@ public sealed partial class ReportService
         for (var index = 0; index < line.Length; index++)
         {
             var character = line[index];
+
             if (quoted)
             {
                 if (character == '"')
@@ -432,6 +593,7 @@ public sealed partial class ReportService
         }
 
         cells.Add(current.ToString());
+
         return cells.ToArray();
     }
 
@@ -441,8 +603,14 @@ public sealed partial class ReportService
     private static string Escape(string? value)
     {
         var text = value ?? string.Empty;
-        if (text.Contains(',') || text.Contains('"') || text.Contains('\n') || text.Contains('\r'))
+
+        if (text.Contains(',') ||
+            text.Contains('"') ||
+            text.Contains('\n') ||
+            text.Contains('\r'))
+        {
             return "\"" + text.Replace("\"", "\"\"") + "\"";
+        }
 
         return text;
     }
@@ -458,6 +626,9 @@ public sealed partial class ReportService
             DateTimeKind.Utc => value,
             _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
         };
-        return utc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+        return utc.ToString(
+            "yyyy-MM-dd HH:mm",
+            CultureInfo.InvariantCulture);
     }
 }

@@ -2,6 +2,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using StockFlow.Data;
 using StockFlow.Models;
 
@@ -36,13 +38,16 @@ public sealed class InventoryService
     private const string Forbidden = "forbidden";
     private const string InsufficientStock = "insufficientstock";
     private const string InactiveProduct = "inactiveproduct";
+    private const string ConcurrencyConflict = "concurrencyconflict";
 
-    private readonly ApplicationDbContext _db;
+    private readonly IDbContextFactory<ApplicationDbContext> _dbFactory;
     private readonly IAuthorizationService _authorization;
 
-    public InventoryService(ApplicationDbContext db, IAuthorizationService authorization)
+    public InventoryService(
+        IDbContextFactory<ApplicationDbContext> dbFactory,
+        IAuthorizationService authorization)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _authorization = authorization;
     }
 
@@ -57,7 +62,9 @@ public sealed class InventoryService
         if (!authorized.Succeeded)
             return Array.Empty<InventoryTransactionListItem>();
 
-        var query = _db.InventoryTransactions
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        var query = db.InventoryTransactions
             .AsNoTracking()
             .Include(transaction => transaction.Product)
             .Include(transaction => transaction.CreatedByUser)
@@ -66,6 +73,7 @@ public sealed class InventoryService
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
+
             query = query.Where(transaction =>
                 transaction.Product.Name.Contains(term) ||
                 transaction.Product.SKU.Contains(term) ||
@@ -73,7 +81,10 @@ public sealed class InventoryService
         }
 
         if (transactionType.HasValue)
-            query = query.Where(transaction => transaction.TransactionType == transactionType.Value);
+        {
+            query = query.Where(
+                transaction => transaction.TransactionType == transactionType.Value);
+        }
 
         return await query
             .OrderByDescending(transaction => transaction.CreatedAt)
@@ -91,7 +102,8 @@ public sealed class InventoryService
                 transaction.CreatedAt,
                 transaction.CreatedByUser == null
                     ? null
-                    : transaction.CreatedByUser.FirstName + " " + transaction.CreatedByUser.LastName))
+                    : transaction.CreatedByUser.FirstName + " " +
+                      transaction.CreatedByUser.LastName))
             .ToListAsync();
     }
 
@@ -102,7 +114,8 @@ public sealed class InventoryService
         string? notes)
     {
         return RecordMovementAsync(
-            actor, productId, quantity, InventoryTransactionType.StockReceived, notes);
+            actor, productId, quantity,
+            InventoryTransactionType.StockReceived, notes);
     }
 
     public Task<InventoryActionResult> IssueStockAsync(
@@ -112,7 +125,8 @@ public sealed class InventoryService
         string? notes)
     {
         return RecordMovementAsync(
-            actor, productId, quantity, InventoryTransactionType.StockIssued, notes);
+            actor, productId, quantity,
+            InventoryTransactionType.StockIssued, notes);
     }
 
     public Task<InventoryActionResult> AdjustStockAsync(
@@ -132,83 +146,94 @@ public sealed class InventoryService
         string? notes)
     {
         var authorized = await _authorization.AuthorizeAsync(
-            actor, StockFlowAuthorization.AdminPolicy);
+            actor, StockFlowAuthorization.EmployeePolicy);
 
         if (!authorized.Succeeded)
-            return InventoryActionResult.Fail(Forbidden, "Only an administrator can change inventory quantities.");
+        {
+            return InventoryActionResult.Fail(
+                Forbidden,
+                "You are not authorized to manage inventory.");
+        }
 
         if (productId <= 0)
             return InventoryActionResult.Fail(Validation, "Select a valid product.");
 
         if (quantity <= 0)
-            return InventoryActionResult.Fail(Validation, "Quantity must be greater than zero.");
+            return InventoryActionResult.Fail(
+                Validation, "Quantity must be greater than zero.");
 
         if (notes?.Length > 500)
-            return InventoryActionResult.Fail(Validation, "Notes cannot exceed 500 characters.");
-
-        await using var dbTransaction = await _db.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable);
-
-        try
-        {
-            var product = await _db.Products
-                .FirstOrDefaultAsync(item => item.Id == productId);
-
-            if (product == null)
-                return InventoryActionResult.Fail(NotFound, "The selected product was not found.");
-
-            if (!product.IsActive)
-                return InventoryActionResult.Fail(InactiveProduct, "Inactive products cannot receive inventory transactions.");
-
-            var previousQuantity = product.QuantityInStock;
-            int newQuantity;
-
-            if (transactionType == InventoryTransactionType.StockReceived)
-            {
-                if (quantity > int.MaxValue - previousQuantity)
-                    return InventoryActionResult.Fail(Validation, "The resulting stock quantity is too large.");
-
-                newQuantity = previousQuantity + quantity;
-            }
-            else
-            {
-                if (quantity > previousQuantity)
-                    return InventoryActionResult.Fail(InsufficientStock, "There is not enough stock available for this issue.");
-
-                newQuantity = previousQuantity - quantity;
-            }
-
-            product.QuantityInStock = newQuantity;
-
-            _db.InventoryTransactions.Add(new InventoryTransaction
-            {
-                ProductId = product.Id,
-                TransactionType = transactionType,
-                Quantity = quantity,
-                PreviousQuantity = previousQuantity,
-                NewQuantity = newQuantity,
-                Notes = NormalizeNotes(notes),
-                CreatedAt = DateTime.UtcNow,
-                CreatedByUserId = actor.FindFirstValue(ClaimTypes.NameIdentifier)
-            });
-
-            await _db.SaveChangesAsync();
-            await dbTransaction.CommitAsync();
-
-            return InventoryActionResult.Ok(
-                transactionType == InventoryTransactionType.StockReceived ? Received : Issued);
-        }
-        catch (DbUpdateException)
-        {
-            await dbTransaction.RollbackAsync();
             return InventoryActionResult.Fail(
-                Validation, "The inventory transaction could not be saved. Please try again.");
-        }
-        catch (Exception)
-        {
-            await dbTransaction.RollbackAsync();
-            throw;
-        }
+                Validation, "Notes cannot exceed 500 characters.");
+
+        return await ExecuteSerializableAsync(
+            async db =>
+            {
+                var product = await db.Products
+                    .FirstOrDefaultAsync(item => item.Id == productId);
+
+                if (product == null)
+                {
+                    return InventoryActionResult.Fail(
+                        NotFound, "The selected product was not found.");
+                }
+
+                if (!product.IsActive)
+                {
+                    return InventoryActionResult.Fail(
+                        InactiveProduct,
+                        "Inactive products cannot receive inventory transactions.");
+                }
+
+                var previousQuantity = product.QuantityInStock;
+                int newQuantity;
+
+                if (transactionType == InventoryTransactionType.StockReceived)
+                {
+                    if (quantity > int.MaxValue - previousQuantity)
+                    {
+                        return InventoryActionResult.Fail(
+                            Validation,
+                            "The resulting stock quantity is too large.");
+                    }
+
+                    newQuantity = previousQuantity + quantity;
+                }
+                else
+                {
+                    if (quantity > previousQuantity)
+                    {
+                        return InventoryActionResult.Fail(
+                            InsufficientStock,
+                            "There is not enough stock available for this issue.");
+                    }
+
+                    newQuantity = previousQuantity - quantity;
+                }
+
+                product.QuantityInStock = newQuantity;
+
+                db.InventoryTransactions.Add(new InventoryTransaction
+                {
+                    ProductId = product.Id,
+                    TransactionType = transactionType,
+                    Quantity = quantity,
+                    PreviousQuantity = previousQuantity,
+                    NewQuantity = newQuantity,
+                    Notes = NormalizeNotes(notes),
+                    CreatedAt = DateTime.UtcNow,
+                    CreatedByUserId = actor.FindFirstValue(
+                        ClaimTypes.NameIdentifier)
+                });
+
+                await db.SaveChangesAsync();
+
+                return InventoryActionResult.Ok(
+                    transactionType == InventoryTransactionType.StockReceived
+                        ? Received
+                        : Issued);
+            },
+            "The inventory transaction could not be saved. Please try again.");
     }
 
     private async Task<InventoryActionResult> RecordAdjustmentAsync(
@@ -218,69 +243,146 @@ public sealed class InventoryService
         string? notes)
     {
         var authorized = await _authorization.AuthorizeAsync(
-            actor, StockFlowAuthorization.AdminPolicy);
+            actor, StockFlowAuthorization.EmployeePolicy);
 
         if (!authorized.Succeeded)
-            return InventoryActionResult.Fail(Forbidden, "Only an administrator can change inventory quantities.");
+        {
+            return InventoryActionResult.Fail(
+                Forbidden,
+                "You are not authorized to manage inventory.");
+        }
 
         if (productId <= 0)
             return InventoryActionResult.Fail(Validation, "Select a valid product.");
 
         if (newQuantity < 0)
-            return InventoryActionResult.Fail(Validation, "The adjusted stock quantity cannot be negative.");
+        {
+            return InventoryActionResult.Fail(
+                Validation, "The adjusted stock quantity cannot be negative.");
+        }
 
         if (notes?.Length > 500)
-            return InventoryActionResult.Fail(Validation, "Notes cannot exceed 500 characters.");
+        {
+            return InventoryActionResult.Fail(
+                Validation, "Notes cannot exceed 500 characters.");
+        }
 
-        await using var dbTransaction = await _db.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable);
+        return await ExecuteSerializableAsync(
+            async db =>
+            {
+                var product = await db.Products
+                    .FirstOrDefaultAsync(item => item.Id == productId);
+
+                if (product == null)
+                {
+                    return InventoryActionResult.Fail(
+                        NotFound, "The selected product was not found.");
+                }
+
+                if (!product.IsActive)
+                {
+                    return InventoryActionResult.Fail(
+                        InactiveProduct,
+                        "Inactive products cannot receive inventory transactions.");
+                }
+
+                var previousQuantity = product.QuantityInStock;
+
+                if (previousQuantity == newQuantity)
+                {
+                    return InventoryActionResult.Fail(
+                        Validation,
+                        "The adjusted quantity is the same as the current stock.");
+                }
+
+                product.QuantityInStock = newQuantity;
+
+                db.InventoryTransactions.Add(new InventoryTransaction
+                {
+                    ProductId = product.Id,
+                    TransactionType = InventoryTransactionType.Adjustment,
+                    Quantity = newQuantity - previousQuantity,
+                    PreviousQuantity = previousQuantity,
+                    NewQuantity = newQuantity,
+                    Notes = NormalizeNotes(notes),
+                    CreatedAt = DateTime.UtcNow,
+                    CreatedByUserId = actor.FindFirstValue(
+                        ClaimTypes.NameIdentifier)
+                });
+
+                await db.SaveChangesAsync();
+
+                return InventoryActionResult.Ok(Adjusted);
+            },
+            "The inventory adjustment could not be saved. Please try again.");
+    }
+
+    private async Task<InventoryActionResult> ExecuteSerializableAsync(
+        Func<ApplicationDbContext, Task<InventoryActionResult>> operation,
+        string saveFailureMessage)
+    {
+        await using var strategyContext =
+            await _dbFactory.CreateDbContextAsync();
+
+        var strategy = strategyContext.Database.CreateExecutionStrategy();
 
         try
         {
-            var product = await _db.Products
-                .FirstOrDefaultAsync(item => item.Id == productId);
-
-            if (product == null)
-                return InventoryActionResult.Fail(NotFound, "The selected product was not found.");
-
-            if (!product.IsActive)
-                return InventoryActionResult.Fail(InactiveProduct, "Inactive products cannot receive inventory transactions.");
-
-            var previousQuantity = product.QuantityInStock;
-
-            if (previousQuantity == newQuantity)
-                return InventoryActionResult.Fail(Validation, "The adjusted quantity is the same as the current stock.");
-
-            product.QuantityInStock = newQuantity;
-
-            _db.InventoryTransactions.Add(new InventoryTransaction
+            return await strategy.ExecuteAsync(async () =>
             {
-                ProductId = product.Id,
-                TransactionType = InventoryTransactionType.Adjustment,
-                Quantity = newQuantity - previousQuantity,
-                PreviousQuantity = previousQuantity,
-                NewQuantity = newQuantity,
-                Notes = NormalizeNotes(notes),
-                CreatedAt = DateTime.UtcNow,
-                CreatedByUserId = actor.FindFirstValue(ClaimTypes.NameIdentifier)
+                await using var db = await _dbFactory.CreateDbContextAsync();
+
+                await using var dbTransaction =
+                    await db.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable);
+
+                var result = await operation(db);
+
+                if (!result.Succeeded)
+                    return result;
+
+                await dbTransaction.CommitAsync();
+
+                return result;
             });
-
-            await _db.SaveChangesAsync();
-            await dbTransaction.CommitAsync();
-
-            return InventoryActionResult.Ok(Adjusted);
+        }
+        catch (RetryLimitExceededException exception)
+            when (ContainsSerializationFailure(exception))
+        {
+            return InventoryActionResult.Fail(
+                ConcurrencyConflict,
+                "Inventory was changed by another operation. Please refresh the stock information and try again.");
+        }
+        catch (PostgresException exception)
+            when (exception.SqlState == "40001")
+        {
+            return InventoryActionResult.Fail(
+                ConcurrencyConflict,
+                "Inventory was changed by another operation. Please refresh the stock information and try again.");
         }
         catch (DbUpdateException)
         {
-            await dbTransaction.RollbackAsync();
             return InventoryActionResult.Fail(
-                Validation, "The inventory adjustment could not be saved. Please try again.");
+                Validation, saveFailureMessage);
         }
-        catch (Exception)
+    }
+
+    private static bool ContainsSerializationFailure(Exception exception)
+    {
+        Exception? current = exception;
+
+        while (current != null)
         {
-            await dbTransaction.RollbackAsync();
-            throw;
+            if (current is PostgresException postgresException &&
+                postgresException.SqlState == "40001")
+            {
+                return true;
+            }
+
+            current = current.InnerException;
         }
+
+        return false;
     }
 
     private static string? NormalizeNotes(string? notes)

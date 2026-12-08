@@ -1,13 +1,12 @@
 
 namespace StockFlow.Models;
-
 public enum InventoryTransactionType
 {
     StockReceived = 1,
     StockIssued = 2,
-    Adjustment = 3
+    Adjustment = 3,
+    StockReturned = 4
 }
-
 public class InventoryTransaction
 {
     public int Id { get; set; }

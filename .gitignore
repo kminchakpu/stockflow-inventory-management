@@ -1,9 +1,11 @@
+
 # Build output
 bin/
 obj/
 
 # Test results
 TestResults/
+test-results.txt
 
 # Visual Studio
 .vs/
@@ -17,3 +19,6 @@ TestResults/
 # Local database settings and the old SQLite file
 appsettings.Local.json
 stockflow.db
+
+# Temporary backup files
+*.bak

@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,8 @@ public sealed record DashboardStockItem(
     string Name,
     string Sku,
     int Quantity,
-    int MinimumStock);
+    int MinimumStock,
+    string CategoryName = "");
 
 public sealed record DashboardSaleItem(
     int Id,
@@ -20,7 +22,8 @@ public sealed record DashboardSaleItem(
     string EmployeeName,
     DateTime SoldAt,
     decimal TotalAmount,
-    string ProductSummary);
+    string ProductSummary,
+    PaymentStatus PaymentStatus = PaymentStatus.Unpaid);
 
 public sealed record AdminDashboardData(
     int ProductCount,
@@ -36,12 +39,44 @@ public sealed record AdminDashboardData(
     IReadOnlyList<DashboardStockItem> LowStock,
     IReadOnlyList<DashboardSaleItem> RecentSales);
 
+public sealed record DashboardSummary(
+    int TotalProducts,
+    int TotalCustomers,
+    int LowStockProducts,
+    int TotalSales,
+    decimal TotalSalesRevenue,
+    long TotalUnitsInStock,
+    decimal StockValuation);
+
+public sealed record DashboardLowStockItem(
+    int ProductId,
+    string ProductName,
+    string SKU,
+    string CategoryName,
+    int QuantityInStock,
+    int MinimumStockLevel);
+
+public sealed record DashboardRecentSaleItem(
+    int Id,
+    string SaleNumber,
+    string CustomerName,
+    DateTime CreatedAt,
+    decimal TotalAmount,
+    PaymentStatus PaymentStatus);
+
+public sealed record DashboardData(
+    DashboardSummary Summary,
+    IReadOnlyList<DashboardLowStockItem> LowStockProducts,
+    IReadOnlyList<DashboardRecentSaleItem> RecentSales);
+
 public sealed class DashboardService
 {
     private readonly ApplicationDbContext _db;
     private readonly IAuthorizationService _authorization;
 
-    public DashboardService(ApplicationDbContext db, IAuthorizationService authorization)
+    public DashboardService(
+        ApplicationDbContext db,
+        IAuthorizationService authorization)
     {
         _db = db;
         _authorization = authorization;
@@ -64,11 +99,15 @@ public sealed class DashboardService
                 product.QuantityInStock,
                 product.MinimumStockLevel,
                 product.SellingPrice,
-                product.IsActive
+                product.IsActive,
+                CategoryName = product.Category.Name
             })
             .ToListAsync();
 
-        var active = products.Where(product => product.IsActive).ToList();
+        var active = products
+            .Where(product => product.IsActive)
+            .ToList();
+
         var lowStock = active
             .Where(product => product.QuantityInStock <= product.MinimumStockLevel)
             .Select(product => new DashboardStockItem(
@@ -76,7 +115,8 @@ public sealed class DashboardService
                 product.Name,
                 product.SKU,
                 product.QuantityInStock,
-                product.MinimumStockLevel))
+                product.MinimumStockLevel,
+                product.CategoryName))
             .ToList();
 
         var completed = _db.Sales
@@ -84,6 +124,7 @@ public sealed class DashboardService
             .Where(sale => sale.Status == SaleStatus.Completed);
 
         var saleCount = await completed.CountAsync();
+
         var salesTotal = saleCount == 0
             ? 0m
             : await completed.SumAsync(sale => sale.TotalAmount);
@@ -100,13 +141,58 @@ public sealed class DashboardService
             active.Sum(product => product.SellingPrice * product.QuantityInStock),
             saleCount,
             salesTotal,
-            active.Take(6).Select(product => new DashboardStockItem(
+            active.Take(6)
+                .Select(product => new DashboardStockItem(
+                    product.Id,
+                    product.Name,
+                    product.SKU,
+                    product.QuantityInStock,
+                    product.MinimumStockLevel,
+                    product.CategoryName))
+                .ToList(),
+            lowStock.Take(8).ToList(),
+            recentSales);
+    }
+
+    public async Task<DashboardData?> GetDashboardAsync(ClaimsPrincipal actor)
+    {
+        var adminData = await GetAdminAsync(actor);
+
+        if (adminData is null)
+            return null;
+
+        var summary = new DashboardSummary(
+            adminData.ActiveProductCount,
+            adminData.ActiveCustomerCount,
+            adminData.LowStockCount,
+            adminData.SaleCount,
+            adminData.SalesTotal,
+            adminData.UnitsOnHand,
+            adminData.InventoryValue);
+
+        var lowStockProducts = adminData.LowStock
+            .Select(product => new DashboardLowStockItem(
                 product.Id,
                 product.Name,
-                product.SKU,
-                product.QuantityInStock,
-                product.MinimumStockLevel)).ToList(),
-            lowStock.Take(8).ToList(),
+                product.Sku,
+                product.CategoryName,
+                product.Quantity,
+                product.MinimumStock))
+            .ToList();
+
+        var recentSales = adminData.RecentSales
+            .Select(sale => new DashboardRecentSaleItem(
+                sale.Id,
+                sale.SaleNumber,
+                sale.CustomerName,
+                sale.SoldAt,
+                sale.TotalAmount,
+                sale.PaymentStatus))
+            .ToList();
+
+        return new DashboardData(
+            summary,
+            lowStockProducts,
             recentSales);
     }
 
@@ -120,6 +206,7 @@ public sealed class DashboardService
             .Where(sale => sale.Status == SaleStatus.Completed);
 
         var saleCount = await completed.CountAsync();
+
         var salesTotal = saleCount == 0
             ? 0m
             : await completed.SumAsync(sale => sale.TotalAmount);
@@ -130,9 +217,14 @@ public sealed class DashboardService
             await RecentSalesAsync(actor, 6));
     }
 
-    public async Task<IReadOnlyList<DashboardSaleItem>> RecentSalesAsync(ClaimsPrincipal actor, int take)
+    public async Task<IReadOnlyList<DashboardSaleItem>> RecentSalesAsync(
+        ClaimsPrincipal actor,
+        int take)
     {
         if (!await IsEmployeeOrAdminAsync(actor))
+            return [];
+
+        if (take <= 0)
             return [];
 
         var sales = await _db.Sales
@@ -147,34 +239,50 @@ public sealed class DashboardService
         return sales.Select(sale => new DashboardSaleItem(
             sale.Id,
             sale.SaleNumber,
-            string.IsNullOrWhiteSpace(sale.CustomerName) ? "Customer" : sale.CustomerName,
+            string.IsNullOrWhiteSpace(sale.CustomerName)
+                ? "Customer"
+                : sale.CustomerName,
             sale.ProcessedByName,
             sale.CreatedAt,
             sale.TotalAmount,
-            Summarize(sale.Items))).ToList();
+            Summarize(sale.Items),
+            sale.PaymentStatus))
+            .ToList();
     }
 
     private static string Summarize(IEnumerable<SaleItem> items)
     {
-        var list = items.OrderBy(item => item.ProductName).ToList();
+        var list = items
+            .OrderBy(item => item.ProductName)
+            .ToList();
 
         if (list.Count == 0)
             return "No products";
 
-        var shown = string.Join(", ", list.Take(3).Select(item => $"{item.ProductName} x {item.Quantity}"));
+        var shown = string.Join(
+            ", ",
+            list.Take(3).Select(item => $"{item.ProductName} x {item.Quantity}"));
 
-        return list.Count > 3 ? $"{shown} + {list.Count - 3} more" : shown;
+        return list.Count > 3
+            ? $"{shown} + {list.Count - 3} more"
+            : shown;
     }
 
     private async Task<bool> IsAdminAsync(ClaimsPrincipal actor)
     {
-        var result = await _authorization.AuthorizeAsync(actor, StockFlowAuthorization.AdminPolicy);
+        var result = await _authorization.AuthorizeAsync(
+            actor,
+            StockFlowAuthorization.AdminPolicy);
+
         return result.Succeeded;
     }
 
     private async Task<bool> IsEmployeeOrAdminAsync(ClaimsPrincipal actor)
     {
-        var result = await _authorization.AuthorizeAsync(actor, StockFlowAuthorization.EmployeePolicy);
+        var result = await _authorization.AuthorizeAsync(
+            actor,
+            StockFlowAuthorization.EmployeePolicy);
+
         return result.Succeeded;
     }
 }

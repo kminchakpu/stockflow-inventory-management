@@ -3,14 +3,14 @@
 
 <div class="nav-shell">
     <div class="nav-identity">
-        <div class="brand-badge">SF</div>
+        <div class="brand-badge" aria-hidden="true">SF</div>
         <div>
             <span>StockFlow</span>
             <small>Operations</small>
         </div>
     </div>
 
-    <nav class="nav-stack">
+    <nav class="nav-stack" aria-label="Main navigation">
         <NavLink href="/dashboard" class="nav-item" Match="NavLinkMatch.All">
             <span>Overview</span>
         </NavLink>
@@ -20,7 +20,7 @@
                 <NavLink href="/admin" class="nav-item" Match="NavLinkMatch.All">
                     <span>Admin</span>
                 </NavLink>
-                <NavLink href="/admin/employees" class="nav-item" Match="NavLinkMatch.All">
+                <NavLink href="/admin/employees" class="nav-item">
                     <span>Employees</span>
                 </NavLink>
                 <NavLink href="/admin/customers" class="nav-item">
@@ -29,29 +29,40 @@
                 <NavLink href="/admin/products" class="nav-item">
                     <span>Products</span>
                 </NavLink>
-            </Authorized>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="@($"{AppRoles.Admin},{AppRoles.Employee}")">
-            <Authorized>
-                <NavLink href="/employee-access" class="nav-item">
-                    <span>Employee access</span>
+                <NavLink href="/admin/categories" class="nav-item">
+                    <span>Categories</span>
                 </NavLink>
-                <NavLink href="/sales/new" class="nav-item" Match="NavLinkMatch.All">
-                    <span>New sale</span>
-                </NavLink>
-                <NavLink href="/sales" class="nav-item" Match="NavLinkMatch.All">
-                    <span>Sales history</span>
-                </NavLink>
-                <NavLink href="/inventory" class="nav-item" Match="NavLinkMatch.All">
+                <NavLink href="/admin/inventory" class="nav-item">
                     <span>Inventory</span>
                 </NavLink>
+                <NavLink href="/admin/orders" class="nav-item">
+                    <span>Orders</span>
+                </NavLink>
+                <NavLink href="/admin/sales" class="nav-item">
+                    <span>Sales</span>
+                </NavLink>
+                <NavLink href="/admin/reports" class="nav-item">
+                    <span>Reports</span>
+                </NavLink>
             </Authorized>
         </AuthorizeView>
 
-        <NavLink href="/dashboard" class="nav-item">
-            <span>Reports</span>
-        </NavLink>
+        <AuthorizeView Roles="@AppRoles.Employee">
+            <Authorized>
+                <NavLink href="/employee/inventory" class="nav-item">
+                    <span>Inventory</span>
+                </NavLink>
+                <NavLink href="/employee/products" class="nav-item">
+                    <span>Products</span>
+                </NavLink>
+                <NavLink href="/employee/orders" class="nav-item">
+                    <span>Orders</span>
+                </NavLink>
+                <NavLink href="/employee/sales" class="nav-item">
+                    <span>Sales</span>
+                </NavLink>
+            </Authorized>
+        </AuthorizeView>
     </nav>
 
     <div class="nav-footer">

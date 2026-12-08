@@ -19,6 +19,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleItem> SaleItems => Set<SaleItem>();
     public DbSet<SalePayment> SalePayments => Set<SalePayment>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -26,6 +28,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         builder.Entity<Category>(entity =>
         {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Categories_Name_NotEmpty",
+                    "LENGTH(BTRIM(\"Name\")) > 0");
+            });
+
             entity.Property(category => category.Name)
                 .IsRequired()
                 .HasMaxLength(100);
@@ -39,6 +48,33 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         builder.Entity<Product>(entity =>
         {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Products_CostPrice_NonNegative",
+                    "\"CostPrice\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Products_SellingPrice_NonNegative",
+                    "\"SellingPrice\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Products_QuantityInStock_NonNegative",
+                    "\"QuantityInStock\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Products_MinimumStockLevel_NonNegative",
+                    "\"MinimumStockLevel\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Products_SKU_NotEmpty",
+                    "LENGTH(BTRIM(\"SKU\")) > 0");
+
+                table.HasCheckConstraint(
+                    "CK_Products_Name_NotEmpty",
+                    "LENGTH(BTRIM(\"Name\")) > 0");
+            });
+
             entity.Property(product => product.SKU)
                 .IsRequired()
                 .HasMaxLength(50);
@@ -67,6 +103,21 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         builder.Entity<InventoryTransaction>(entity =>
         {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_InventoryTransactions_PreviousQuantity_NonNegative",
+                    "\"PreviousQuantity\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_InventoryTransactions_NewQuantity_NonNegative",
+                    "\"NewQuantity\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_InventoryTransactions_TransactionType_Valid",
+                    "\"TransactionType\" IN (1, 2, 3, 4)");
+            });
+
             entity.Property(transaction => transaction.Notes)
                 .HasMaxLength(500);
 
@@ -120,8 +171,167 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasFilter("\"Email\" IS NOT NULL");
         });
 
+        builder.Entity<Order>(entity =>
+        {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Orders_Subtotal_NonNegative",
+                    "\"Subtotal\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Orders_DiscountAmount_NonNegative",
+                    "\"DiscountAmount\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Orders_Discount_NotGreaterThanSubtotal",
+                    "\"DiscountAmount\" <= \"Subtotal\"");
+
+                table.HasCheckConstraint(
+                    "CK_Orders_TotalAmount_NonNegative",
+                    "\"TotalAmount\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Orders_Status_Valid",
+                    "\"Status\" IN (1, 2, 3, 4)");
+            });
+
+            entity.Property(order => order.OrderNumber)
+                .IsRequired()
+                .HasMaxLength(50);
+
+            entity.Property(order => order.CustomerName)
+                .HasMaxLength(200);
+
+            entity.Property(order => order.CustomerPhone)
+                .HasMaxLength(30);
+
+            entity.Property(order => order.CreatedByName)
+                .IsRequired()
+                .HasMaxLength(200);
+
+            entity.Property(order => order.Notes)
+                .HasMaxLength(500);
+
+            entity.Property(order => order.Subtotal)
+                .HasPrecision(18, 2);
+
+            entity.Property(order => order.DiscountAmount)
+                .HasPrecision(18, 2);
+
+            entity.Property(order => order.TotalAmount)
+                .HasPrecision(18, 2);
+
+            entity.HasIndex(order => order.OrderNumber)
+                .IsUnique();
+
+            entity.HasOne(order => order.Customer)
+                .WithMany()
+                .HasForeignKey(order => order.CustomerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(order => order.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(order => order.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(order => order.ConfirmedByUser)
+                .WithMany()
+                .HasForeignKey(order => order.ConfirmedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<OrderItem>(entity =>
+        {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_OrderItems_Quantity_Positive",
+                    "\"Quantity\" > 0");
+
+                table.HasCheckConstraint(
+                    "CK_OrderItems_UnitPrice_NonNegative",
+                    "\"UnitPrice\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_OrderItems_UnitCostPrice_NonNegative",
+                    "\"UnitCostPrice\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_OrderItems_LineTotal_NonNegative",
+                    "\"LineTotal\" >= 0");
+            });
+
+            entity.Property(item => item.ProductName)
+                .IsRequired()
+                .HasMaxLength(150);
+
+            entity.Property(item => item.SKU)
+                .IsRequired()
+                .HasMaxLength(50);
+
+            entity.Property(item => item.UnitPrice)
+                .HasPrecision(18, 2);
+
+            entity.Property(item => item.UnitCostPrice)
+                .HasPrecision(18, 2);
+
+            entity.Property(item => item.LineTotal)
+                .HasPrecision(18, 2);
+
+            entity.HasOne(item => item.Order)
+                .WithMany(order => order.Items)
+                .HasForeignKey(item => item.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(item => item.Product)
+                .WithMany()
+                .HasForeignKey(item => item.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<Sale>(entity =>
         {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Sales_Subtotal_NonNegative",
+                    "\"Subtotal\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Sales_DiscountAmount_NonNegative",
+                    "\"DiscountAmount\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Sales_Discount_NotGreaterThanSubtotal",
+                    "\"DiscountAmount\" <= \"Subtotal\"");
+
+                table.HasCheckConstraint(
+                    "CK_Sales_TotalAmount_NonNegative",
+                    "\"TotalAmount\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Sales_Status_Valid",
+                    "\"Status\" IN (1, 2)");
+
+                table.HasCheckConstraint(
+                    "CK_Sales_PaymentStatus_Valid",
+                    "\"PaymentStatus\" IN (1, 2, 3)");
+
+                table.HasCheckConstraint(
+                    "CK_Sales_VoidingMetadata_Consistent",
+                    "(\"Status\" = 1 " +
+                    "AND \"VoidReason\" IS NULL " +
+                    "AND \"VoidedAt\" IS NULL " +
+                    "AND \"VoidedByName\" IS NULL " +
+                    "AND \"VoidedByUserId\" IS NULL) " +
+                    "OR " +
+                    "(\"Status\" = 2 " +
+                    "AND \"VoidReason\" IS NOT NULL " +
+                    "AND LENGTH(BTRIM(\"VoidReason\")) > 0 " +
+                    "AND \"VoidedAt\" IS NOT NULL)");
+            });
+
             entity.Property(sale => sale.SaleNumber)
                 .IsRequired()
                 .HasMaxLength(50);
@@ -135,6 +345,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(sale => sale.ProcessedByName)
                 .IsRequired()
                 .HasMaxLength(200);
+
+            entity.Property(sale => sale.VoidedByName)
+                .HasMaxLength(200);
+
+            entity.Property(sale => sale.VoidReason)
+                .HasMaxLength(500);
 
             entity.Property(sale => sale.Subtotal)
                 .HasPrecision(18, 2);
@@ -157,10 +373,42 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(sale => sale.ProcessedByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(sale => sale.VoidedByUser)
+                .WithMany()
+                .HasForeignKey(sale => sale.VoidedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(sale => sale.Order)
+                .WithOne(order => order.Sale)
+                .HasForeignKey<Sale>(sale => sale.OrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(sale => sale.OrderId)
+                .IsUnique();
         });
 
         builder.Entity<SaleItem>(entity =>
         {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_SaleItems_Quantity_Positive",
+                    "\"Quantity\" > 0");
+
+                table.HasCheckConstraint(
+                    "CK_SaleItems_UnitPrice_NonNegative",
+                    "\"UnitPrice\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_SaleItems_UnitCostPrice_NonNegative",
+                    "\"UnitCostPrice\" >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_SaleItems_LineTotal_NonNegative",
+                    "\"LineTotal\" >= 0");
+            });
+
             entity.Property(item => item.ProductName)
                 .IsRequired()
                 .HasMaxLength(150);
@@ -191,6 +439,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         builder.Entity<SalePayment>(entity =>
         {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_SalePayments_Amount_Positive",
+                    "\"Amount\" > 0");
+
+                table.HasCheckConstraint(
+                    "CK_SalePayments_Method_Valid",
+                    "\"Method\" IN (1, 2, 3, 4)");
+            });
+
             entity.Property(payment => payment.Amount)
                 .HasPrecision(18, 2);
 

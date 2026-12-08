@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -58,7 +59,7 @@ public sealed partial class ReportService
 
     public async Task<BusinessReport?> GetAsync(ClaimsPrincipal actor)
     {
-        if (!await IsEmployeeOrAdminAsync(actor))
+        if (!await IsAdminAsync(actor))
             return null;
 
         var products = await _db.Products
@@ -75,6 +76,7 @@ public sealed partial class ReportService
             .ToListAsync();
 
         var active = products.Where(product => product.IsActive).ToList();
+
         var lowStock = active
             .Where(product => product.Quantity <= product.MinimumStock)
             .Select(product => product.ToLine())
@@ -83,14 +85,15 @@ public sealed partial class ReportService
         var completed = _db.Sales
             .AsNoTracking()
             .Where(sale => sale.Status == SaleStatus.Completed);
+
         var saleCount = await completed.CountAsync();
+
         var salesTotal = saleCount == 0
             ? 0m
             : await completed.SumAsync(sale => sale.TotalAmount);
 
-        int? employeeCount = null;
-        if (await IsAdminAsync(actor))
-            employeeCount = (await _users.GetUsersInRoleAsync(Roles.Employee)).Count;
+        var employeeCount =
+            (await _users.GetUsersInRoleAsync(Roles.Employee)).Count;
 
         return new BusinessReport(
             products.Count,
@@ -123,7 +126,9 @@ public sealed partial class ReportService
         return sales.Select(sale => new SaleReportLine(
             sale.Id,
             sale.SaleNumber,
-            string.IsNullOrWhiteSpace(sale.CustomerName) ? "Customer" : sale.CustomerName,
+            string.IsNullOrWhiteSpace(sale.CustomerName)
+                ? "Customer"
+                : sale.CustomerName,
             sale.ProcessedByName,
             sale.CreatedAt,
             sale.TotalAmount,
@@ -132,23 +137,28 @@ public sealed partial class ReportService
 
     private static string Summarize(IEnumerable<SaleItem> items)
     {
-        var list = items.OrderBy(item => item.ProductName).ToList();
+        var list = items
+            .OrderBy(item => item.ProductName)
+            .ToList();
+
         if (list.Count == 0)
             return "No products";
 
-        var shown = string.Join(", ", list.Take(3).Select(item => $"{item.ProductName} x {item.Quantity}"));
-        return list.Count > 3 ? $"{shown} + {list.Count - 3} more" : shown;
+        var shown = string.Join(
+            ", ",
+            list.Take(3).Select(item => $"{item.ProductName} x {item.Quantity}"));
+
+        return list.Count > 3
+            ? $"{shown} + {list.Count - 3} more"
+            : shown;
     }
 
     private async Task<bool> IsAdminAsync(ClaimsPrincipal actor)
     {
-        var result = await _authorization.AuthorizeAsync(actor, StockFlowAuthorization.AdminPolicy);
-        return result.Succeeded;
-    }
+        var result = await _authorization.AuthorizeAsync(
+            actor,
+            StockFlowAuthorization.AdminPolicy);
 
-    private async Task<bool> IsEmployeeOrAdminAsync(ClaimsPrincipal actor)
-    {
-        var result = await _authorization.AuthorizeAsync(actor, StockFlowAuthorization.EmployeePolicy);
         return result.Succeeded;
     }
 
@@ -160,6 +170,7 @@ public sealed partial class ReportService
         decimal SellingPrice,
         bool IsActive)
     {
-        public StockReportLine ToLine() => new(Name, Sku, Quantity, MinimumStock, SellingPrice);
+        public StockReportLine ToLine() =>
+            new(Name, Sku, Quantity, MinimumStock, SellingPrice);
     }
 }
